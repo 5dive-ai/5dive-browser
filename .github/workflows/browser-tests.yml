@@ -15,11 +15,21 @@ jobs:
     # A hung arm fails here, not at GitHub's 6 h default (DIVE-8050: a read-tables
     # hang held this job for hours). A green run on main takes ~25 min.
     timeout-minutes: 60
+    # DIVE-9513: a page verb now waits its turn (up to 120 s) when another caller holds
+    # the site. The older harnesses hold a lease on purpose and grade the refusal, so they
+    # keep the fail-fast; tests/browser_lease_wait_unit.sh unsets this and grades the wait.
+    env:
+      FIVEDIVE_BROWSER_LEASE_WAIT: "no"
     steps:
       - uses: actions/checkout@v4
         # Full history: mutant arms (DIVE-7314's A7/C4) run the pre-fix tree via git archive.
         with:
           fetch-depth: 0
+      # DIVE-9513 (box report 1643): a second caller on a busy site waits in line, says who
+      # holds it, and still fails fast on --no-wait. The real lease code, cut out of
+      # bin/browser; no Chrome, no daemon.
+      - name: browser lease wait harness
+        run: bash tests/browser_lease_wait_unit.sh
       # Plain bash, no bun deps, no Chrome: the suite drives the real bin/browser
       # as a subprocess with a FAKE google-chrome first on PATH. It grades the
       # shipped script, the manifest and this repo's marketplace entry.
