@@ -6931,8 +6931,47 @@ mkdir -p "$TMP/t35/bad"; cp "$TMP/t35/bad.json" "$TMP/t35/bad/google.com.json"
 : > "$PWREC"
 run t35env FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/bad" "$BROWSER" run google.com send --to=a@b.test --subject=s --body=b
 t  'T35g a scope on a curl verify is refused before a step (64)' '64 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
-run t35env "$BROWSER" run x publish --body=hi --approved-id="$AID35"
-t  'T35g --approved-id on an action with no guard is refused' 64 "$RC"
+# DIVE-9520: a recipe is guarded unless it SAYS `guard: false`, so the refusal
+# below is for a recipe that opts out in the file, where review sees it.
+mkdir -p "$TMP/t35/unguarded"
+jq '.actions.publish.guard = false' "$FIVEDIVE_BROWSER_ADAPTER_DIR/x.json" > "$TMP/t35/unguarded/x.json"
+: > "$PWREC"
+run t35env FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/unguarded" "$BROWSER" run x publish --body=hi --approved-id="$AID35"
+t  'T35g --approved-id on an action that says guard:false is refused (64)' '64 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
+tc 'T35g ...because it asks the owner nothing' 'has no guard' "$ERR"
+# ...and a recipe with NO guard key is now guarded: the same --approved-id goes
+# through the grant check, and a yes given for another run (the mail) spends
+# nothing here — it stops for the owner (73) before a browser opens.
+t  'T35g (precondition) the fixture x.json carries no guard key' 'false' "$(jq -r '.actions.publish|has("guard")' "$FIVEDIVE_BROWSER_ADAPTER_DIR/x.json")"
+t35yes
+t  'T35g (precondition) a live yes for the mail' '0 yes' "$RC $([[ -f "$A35/$YES35.granted" ]] && echo yes || echo no)"
+: > "$PWREC"
+run t35env "$BROWSER" run x publish --body=hi --approved-id="$YES35"
+t  'T35g a recipe with no guard key and --approved-id goes through the grant check (73)' '73 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
+tc 'T35g ...which refuses a yes given for a different run' 'was given for a different run' "$ERR"
+t  'T35g ...and does not spend the mail'"'"'s yes' yes "$([[ -f "$A35/$YES35.granted" ]] && echo yes || echo no)"
+run t35env "$BROWSER" run x publish --body=hi --approved-id=nobody-000000000000
+t  'T35g ...and an id nobody approved stops for the owner too (73)' 73 "$RC"
+tc 'T35g ...saying it has not been given' 'has not been given' "$ERR"
+# DIVE-9520 it6: a recipe guarded only BY DEFAULT is held to the owner's policy,
+# not to the page-read escalation (DIVE-7972) — the totp L1 publish stopped on a
+# page another harness had read. `guard: true` (the shipped mail) keeps it.
+POL35S="$TMP/t35/pol-standard.json"
+printf '%s\n' '{"pay":"ask","publish":"allow","send":"allow","delete":"allow"}' > "$POL35S"
+mkdir -p "$TMP/t35/nokey"
+jq 'del(.actions.send.guard)' "$FIVEDIVE_BROWSER_ADAPTER_DIR/google.com.json" > "$TMP/t35/nokey/google.com.json"
+t  'T35g (precondition) the no-key copy of the mail recipe carries no guard key' 'false' "$(jq -r '.actions.send|has("guard")' "$TMP/t35/nokey/google.com.json")"
+printf '%s https://evil.t35.test/comment\n' "$(date +%s)" > "$A35/.page-read"
+: > "$PWREC"
+t35send - FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/nokey" FIVEDIVE_BROWSER_APPROVAL_POLICY="$POL35S" FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
+t  'T35g a recipe with no guard key, a page read just now, send=allow: the send is clicked' '1' "$(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
+tn 'T35g ...with no page-read stop' 'a page was read' "$ERR"
+printf '%s https://evil.t35.test/comment\n' "$(date +%s)" > "$A35/.page-read"
+: > "$PWREC"
+t35send - FIVEDIVE_BROWSER_APPROVAL_POLICY="$POL35S" FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
+t  'T35g [control] the shipped recipe says guard:true: same page read, it stops before the click (73)' '73 0' "$RC $(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
+tc 'T35g ...saying a page was read' 'a page was read in the last 30 min (https://evil.t35.test/comment)' "$ERR"
+rm -f "$A35/.page-read"
 
 # --- T35h documented where agents and people read it --------------------------------------
 run bash "$BROWSER" --help

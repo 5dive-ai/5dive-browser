@@ -495,9 +495,10 @@ usage() {
                                       # execute an adapter action, deterministically,
                                       # inside the logged-in profile. The verdict is an
                                       # out-of-band re-read of the artifact, never the
-                                      # executor's exit status. An action with
-                                      # `guard: true` stops before a send (exit 73) like
-                                      # act; re-run it with --approved-id=<id>.
+                                      # executor's exit status. An action stops before
+                                      # a step the owner's policy asks for (exit 73)
+                                      # like act, unless it says `guard: false`;
+                                      # re-run it with --approved-id=<id>.
   5dive browser shot <site> <url> [--out=<png>] [--dom=<file>] [--size=WxH|--full]
                                       # render a page INSIDE the logged-in profile:
                                       # a PNG (and the DOM) of what you would see.
@@ -4624,14 +4625,28 @@ cmd_run() {
   # ARGUMENTS choose the recipient and the words (a mail) does. Then the executor
   # stops in front of the send exactly as it does for `act` (exit 73), and the
   # owner's yes is bound to this action with these arguments, once.
+  # DIVE-9520: GUARDED UNLESS THE RECIPE SAYS `guard: false`. Only google.com.json
+  # said true, so every other recipe's Pay or Post ran past the owner's policy; a
+  # reviewed file that truly must not stop says so in the file, where review sees it.
   local guard is_approved=false hash=""
-  guard=$(jq -r --arg a "$action" '.actions[$a].guard == true' "$f")
+  guard=$(jq -r --arg a "$action" '.actions[$a].guard != false' "$f")
+  # A recipe guarded only BY DEFAULT (no guard key) is held to the owner's own
+  # policy, not to the page-read escalation (DIVE-7972) that turns publish and
+  # send to ask after any page read: that layer is for steps the agent wrote or
+  # arguments that pick the recipient and words, and a recipe opts into it with
+  # `guard: true` (google.com.json). Without this, every existing publish recipe
+  # began asking whenever the seat had read any page in the last 30 minutes.
+  if [[ "$guard" == true ]] && [[ "$(jq -r --arg a "$action" '.actions[$a] | has("guard")' "$f")" != true ]]; then
+    _RUN_AK="$(_policy_allowed_base)"
+  else
+    _RUN_AK="$(_policy_allowed)"
+  fi
   if [[ "$guard" == true ]]; then
     hash="$(_act_hash "$site" "$(jq -c --arg a "$action" --argjson args "$args" '{run:$a, steps:.actions[$a].steps, args:$args}' "$f")")"
     if [[ -n "$approved" ]]; then
       local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
       case "$grc" in
-        0) is_approved=true ;;
+        0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
         2) die "$E_NEEDS_OWNER" "approval $approved was given for a different run. An owner's yes covers exactly the action and arguments they were shown; ask again for these." ;;
         3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
         *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -4732,9 +4747,9 @@ cmd_run() {
 
   local may=0; _retry_possible && may=1
   local plan; plan=$(jq -c --arg a "$action" --arg profile "$dir" --argjson args "$args" \
-      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "$(_policy_allowed)" \
-      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" \
-      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, allow_kinds: $ak} + $lj + $gt' "$f")
+      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "${_RUN_AK:-$(_policy_allowed)}" \
+      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --argjson bd "${_ACT_BIND:-null}" \
+      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, approved_bind: $bd, allow_kinds: $ak} + $lj + $gt' "$f")
   # THE LEASE TRAVELS WITH THE PLAN, and it is what the executor re-checks before
   # every single step. Handing it over once and trusting the first check would be
   # a lease that protects keystroke one: the case it has to cover is a PERSON
@@ -4771,8 +4786,9 @@ _run_session_plan() {  # <adapter> <action> <args> <settle> <guard> <approved> <
   jq -nc --argjson steps "$(jq -c --arg a "$2" '.actions[$a].steps' "$1")" \
       --argjson args "$3" --argjson l "$(_daemon_lease_json)" \
       --argjson st "$(_settle_json "$4")" --argjson g "$5" --argjson ap "$6" \
-      --argjson ak "$(_policy_allowed)" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
-      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, allow_kinds:$ak} + $st + $l + $lj + $gt'
+      --argjson ak "${_RUN_AK:-$(_policy_allowed)}" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
+      --argjson bd "${_ACT_BIND:-null}" \
+      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt'
 }
 
 # WHAT FOLLOWS EITHER EXECUTOR, in one place for the reason _run_verify is one
@@ -5316,7 +5332,10 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|access denied|attention required)'
+CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required)'
+# DIVE-9520: "Access Denied" is the site refusing this browser, not a check to
+# clear: the agent tried to tick a box that was not there. It is a stop.
+REFUSED_TITLE_MARKER='access denied'
 
 _pending_dir() { printf '%s\n' "$PROFILE_ROOT/${1:-$(_seat)}/$PENDING_SEAT_SUBDIR"; }
 _adapter_write_dir() {  # <seat> — where approve writes; the first place the probe reads
@@ -5352,6 +5371,11 @@ _challenge_hint() {  # <html> <landed url> [<asked url>] [<ms waited on it>] [<p
   [[ -n "$u" ]] || u="${3:-}"
   [[ -s "$f" ]] || return 0
   title="$(_render_title "$f")"
+  if [[ -n "${REFUSED_TITLE_MARKER:-}" ]] && grep -qiE "$REFUSED_TITLE_MARKER" <<<"$title"; then
+    printf '%s: STOP — the site refused this browser ("%s"). This is not a robot check: there is nothing on it to clear, and a handoff will not help. Do not retry it in a loop; use another source for this page, or try again later.\n' \
+      "$PROG" "$(cut -c1-80 <<<"$title")" >&2
+    return 0
+  fi
   grep -qiE "$CHALLENGE_TITLE_MARKER" <<<"$title" || return 0
   host="${u#*://}"; host="${host%%/*}"; host="${host%%\?*}"; host="${host##*@}"; host="${host%%:*}"; host="${host,,}"
   [[ -n "$host" && "$host" != "$u" ]] || host="<site>"
@@ -9080,6 +9104,10 @@ _policy_json() {
     '$d | with_entries(.value = (if $c[.key] == "ask" or $c[.key] == "allow" or $c[.key] == "always" then $c[.key] else $d[.key] end))'
 }
 _policy_allowed() { _policy_effective | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
+# The owner's policy alone, without the page-read escalation: what a run recipe
+# guarded only by default is held to (DIVE-9520). Kept apart from the line above,
+# which T7972e's mutant matches byte for byte.
+_policy_allowed_base() { _policy_json | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
 # What an act is held to: the owner's policy, with publish and send turned to ask
 # when a page was read this turn (DIVE-7972, see _page_read_recent). The owner's
 # own view and the setter keep reading _policy_json, so this never gets written
@@ -9131,6 +9159,16 @@ _act_grant_ok() {  # _act_grant_ok <id> <hash> -> 0 if a live grant for exactly 
   return 0
 }
 
+# What a live grant was bound to beyond the steps (DIVE-9520): the step the owner
+# saw and its amount and payee, as JSON, or null (an old grant, or an ask that
+# showed neither). Read only after _act_grant_ok said the grant is the owner's.
+_ACT_BIND=null
+_act_grant_bind() {  # <id>
+  local d b; d="$(_approval_dir)" || { echo null; return 0; }
+  b=$(jq -c 'if (.bind | type) == "object" and (.bind.step | type) == "number" then .bind else null end' "$d/$1.granted" 2>/dev/null)
+  printf '%s\n' "${b:-null}"
+}
+
 # THE ASK — written down where `approve` finds it, and said to the agent. Shared
 # by `act` and by a guarded `run` (DIVE-4984). The executor's 5dive-needs-owner
 # line in <stderr-file> says which step stopped and why; <args> is the run's
@@ -9161,6 +9199,9 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
          > "$ad/$_ASK_ID.json" || _ASK_ID=""
   fi
   printf '%s: STOPPED before step %s — it would %s ("%s") on %s. That is the owner'"'"'s call, not the agent'"'"'s.\n' "$PROG" "$_ASK_STEP" "$verb" "$_ASK_LABEL" "$(_site_base "$site")" >&2
+  # DIVE-9520: an approved step whose page no longer shows what the owner said yes to.
+  local chg; chg=$(jq -r '.changed // ""' <<<"$why" 2>/dev/null)
+  [[ -n "$chg" ]] && printf '  The page changed since the owner said yes (%s), so that yes does not cover it. This is a new ask.\n' "$chg" >&2
   local what; what=": $pline"
   [[ -n "$pline" ]] || what=" — the page did not show what it will ${_ASK_CLS/publish/post}; see the screenshot"
   if [[ -n "$shot" ]]; then
@@ -9738,7 +9779,7 @@ cmd_act() {
   if [[ -n "$approved" ]]; then
     local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
     case "$grc" in
-      0) is_approved=true ;;
+      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
       2) die "$E_NEEDS_OWNER" "approval $approved was given for different steps. An owner's yes covers exactly what they were shown; ask again for these." ;;
       3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
       *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -9800,8 +9841,8 @@ cmd_act() {
         --arg h "$stage/page.html" --arg m "$stage/after.json" --arg sh "$png" \
         --arg t "$stage/tree.json" --argjson r "$report" --argjson ak "$allow_kinds" \
         --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --arg dl "$stage/downloads" --argjson sm "$ACT_STEP_MS" \
-        --argjson ro "$_ACT_RO" \
-        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, step_ms:$sm,
+        --argjson ro "$_ACT_RO" --argjson bd "${_ACT_BIND:-null}" \
+        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, step_ms:$sm,
           report:(if $ro == 1 then {meta:$m, bare:true}
                   else ({html:$h, meta:$m, tree:$t, shot:(if $sh=="" then null else $sh end), downloads:$dl} + $r) end)} + $lj + $gt')
     FIVEDIVE_BROWSER_PROFILE="$_PG_DIR" FIVEDIVE_BROWSER_CHROME="$chrome" \
@@ -10080,8 +10121,8 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
   plan=$(jq -nc --slurpfile sf "$steps_file" --argjson a "$is_approved" --argjson sh "$shot" --argjson ro "${_ACT_RO:-0}" \
       --argjson l "$(_daemon_lease_json)" --argjson st "$(_settle_json "$settle")" --argjson r "$report" \
       --argjson ak "$allow_kinds" --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" 0)" --argjson stay "$_ACT_STAY" \
-      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" \
-      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
+      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" --argjson bd "${_ACT_BIND:-null}" \
+      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
         look:($ro != 1), split:true,
         report:(if $ro == 1 then {bare:true} else ({shot:($sh==1), tree:true, downloads:true} + $r) end)}
        + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt')
@@ -11246,8 +11287,16 @@ cmd_approve() {
   if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
   local g="$d/$id.granted" tmp
   tmp="$(mktemp "$d/.grant.XXXXXX")" || die "$E_UNAVAILABLE" "cannot write the grant in $d"
-  if jq -n --arg id "$id" --arg h "$(jq -r .hash "$req")" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
-       --arg by "${SUDO_USER:-$(id -un)}" '{id:$id, hash:$h, expires_at:$exp, approved_by:$by}' > "$tmp" \
+  # DIVE-9520: the grant carries what the owner was just shown (the step, its amount
+  # and payee), and the executor re-reads them before the press: a yes is to that.
+  if jq --arg id "$id" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
+       --arg by "${SUDO_USER:-$(id -un)}" \
+       '{id:$id, hash:.hash, expires_at:$exp, approved_by:$by}
+        + ((.payload // {}) as $p | if ($p | type) == "object" and (($p.amount // "") != "" or ($p.payee // "") != "")
+            then {bind:({step:(.step | tonumber? // null), cls:.class, label:.label}
+                        + (if ($p.amount // "") != "" then {amount:$p.amount} else {} end)
+                        + (if ($p.payee // "") != "" then {payee:$p.payee} else {} end))}
+            else {} end)' "$req" > "$tmp" \
      && chmod 0644 "$tmp" && mv -f -- "$tmp" "$g"; then
     printf 'approved: %s — good for %s minutes, for exactly those steps, once.\n' "$id" "$((APPROVAL_TTL/60))"
   else
@@ -12256,6 +12305,8 @@ _connect_caller() {
     [[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_UID}" != 0 ]] || return 1
     getent passwd "$SUDO_UID" | cut -d: -f1
   else
+    # TEST SEAM, honoured only WITHOUT root: a second seat in one harness (DIVE-9520).
+    [[ -n "${FIVEDIVE_BROWSER_CONNECT_CALLER:-}" ]] && { printf '%s\n' "$FIVEDIVE_BROWSER_CONNECT_CALLER"; return 0; }
     id -un
   fi
 }
@@ -12987,6 +13038,51 @@ _connect_challenge_needs_url() {  # <site> -> the refusal for a challenge ask wi
   printf 'nothing was sent: --challenge needs --url=<the page that showed the check>. Without it the owner is sent to %s'"'"'s own start page, which may have no check on it.' "$1"
 }
 
+# >>> DIVE-9520 one ask per site, and every seat that asked is woken
+#
+# Two seats stuck on the same sign-in sent the owner two Connect buttons for one
+# site, and the owner's one Done woke only the seat whose button it was; the
+# other learnt of it on its next check. A login ask for a site already asked of
+# the SAME owner (a live button or an open window, its chat ids all this seat's
+# owners) sends nothing: the seat is put on the site's waiting list. Done on that
+# site, unless the box saw a sign-out, gives every waiting seat the asker's note.
+_connect_wait_dir() { printf '%s/wait/%s' "${CONNECT_DIR:?}" "$1"; }   # <site>, validated
+_connect_pending_login() {  # <caller> <site>  -> CONNECT_PENDING_SEAT; rc 1 when none
+  local f now seat exp m id
+  now=$(date -u +%s); CONNECT_PENDING_SEAT=""
+  [[ -n "$CONNECT_TG_OWNERS" ]] || return 1
+  for f in "$CONNECT_DIR"/*; do
+    [[ -f "$f" && "${f##*/}" =~ ^[0-9a-f]{64}$ ]] || continue
+    [[ "$(_connect_field "$f" site)" == "$2" && "$(_connect_field "$f" kind)" == login ]] || continue
+    case "$(_connect_field "$f" op)" in request|done) ;; *) continue ;; esac
+    seat=$(_connect_field "$f" seat) exp=$(_connect_field "$f" expires_at) m=$(_connect_field "$f" msgs)
+    [[ -n "$seat" && "$seat" != "$1" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) && [[ -n "$m" ]] || continue
+    for id in $m; do [[ " $CONNECT_TG_OWNERS " == *" ${id%%:*} "* ]] || continue 2; done
+    CONNECT_PENDING_SEAT="$seat"; return 0
+  done
+  return 1
+}
+_connect_wait_add() {  # <caller> <site>
+  local d; d=$(_connect_wait_dir "$2")
+  mkdir -p "$d" && chmod 700 "$CONNECT_DIR/wait" "$d" || return 1
+  ( umask 077; printf 'expires_at=%s\n' "$(( $(date -u +%s) + CONNECT_REQ_TTL + CONNECT_DONE_TTL ))" > "$d/$1" )
+}
+_connect_wake_waiters() {  # <site> <asker seat> <status line>
+  local d f seat exp now note
+  d=$(_connect_wait_dir "$1"); [[ -d "$d" ]] || return 0
+  now=$(date -u +%s)
+  note="[browser connect] The owner finished logging in to $1. \`5dive browser status $1\` said: ${3:-nothing}"
+  for f in "$d"/*; do
+    [[ -f "$f" ]] || continue
+    seat="${f##*/}" exp=$(_connect_field "$f" expires_at); rm -f -- "$f"
+    [[ "$seat" != "$2" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) || continue
+    printf '%s' "$note" | "$SAVED_CLI" agent send "${seat#agent-}" --message-file=- >/dev/null 2>&1 \
+      || printf 'browser: could not message %s about %s\n' "${seat#agent-}" "$1" >&2
+  done
+  rmdir -- "$d" 2>/dev/null || true
+}
+# <<< DIVE-9520
+
 _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
   local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
@@ -13063,6 +13159,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
 
   if (( app )); then _connect_app_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
   if (( shell )); then _connect_shell_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
+  if [[ "$kind" == login ]] && _connect_pending_login "$caller" "$site" && _connect_wait_add "$caller" "$site"; then
+    printf 'the owner was already asked to connect %s (for %s), so no second message was sent.\n' "$site" "${CONNECT_PENDING_SEAT#agent-}"
+    printf 'You will get a channel message when they finish. Do not poll. Then `5dive browser status %s` has the verdict.\n' "$site"
+    return 0
+  fi
   _connect_send "$caller" "$site" "$kind" "$url" "$reason" "$check" "$CONNECT_TG_OWNERS" \
     || die "$E_UNAVAILABLE" "Telegram did not accept the Connect message, so nobody was asked. Nothing was bound."
   local sent="$CONNECT_SENT" exp="$CONNECT_EXP"
@@ -13992,7 +14093,10 @@ _connect_done() {  # <caller> <code> <sender>
     printf 'site=%s\nstatus_rc=%s\nstatus=%s\n' "$site" "$rc" "$v"
     return 0
   fi
-  _connect_check_login "$site"
+  out=$(_connect_check_login "$site"); printf '%s\n' "$out"
+  # DIVE-9520: every seat waiting on this site, unless the box saw a sign-out.
+  [[ "$(sed -n 's/^signed_out=//p' <<<"$out" | head -1)" == 1 ]] \
+    || _connect_wake_waiters "$site" "$caller" "$(sed -n 's/^status=//p' <<<"$out" | head -1)"
 }
 
 # The person's sign-in, checked the one way a Done checks it (the box seat's
@@ -14888,6 +14992,10 @@ _input_rc() {  # map the daemon's exit to this command's, with the handoff advic
   local rc="$1" site="$2"
   case "$rc" in
     0) return 0 ;;
+    # DIVE-9520: the daemon stopped a press on a payment page (its message says
+    # why and names the handoff). The owner's, like a marked pay.
+    73) _audit_row "$_SITE_DIR" "input-pay-page" "stopped: a press on a page that reads as a payment page" 2>/dev/null || true
+        exit "$E_NEEDS_OWNER" ;;
     # DIVE-7881: a robot check is the agent's to try first (76, not ready yet:
     # the plan stopped so nothing was typed into it); the owner's gate keeps 75.
     75) if _gate_on robot "$site"; then
@@ -14936,6 +15044,7 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
         printf '  paste puts code or any long text in whole, through the clipboard: a code editor changes text typed key by key.\n'
         printf '  a login the owner saved: click the field, then {"op":"type","saved":"<name>.password"} (or paste); typed in, never shown.\n'
         printf '  a step that pays, publishes, sends or deletes says so with "kind", and the owner'"'"'s policy applies.\n'
+        printf '  with pay on ask, a click, Enter or Space on a page that reads as a payment page stops, labeled or not.\n'
         return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) if [[ -z "$site" ]]; then site="$1"; elif [[ -z "$url" ]]; then url="$1"; else die "$E_USAGE" "unexpected argument: $1"; fi ;;
@@ -15101,9 +15210,15 @@ _input_act() {  # <site> <url> <steps> <out> <json> <lease-wait> <settle> [<save
   # THE STEPS GO ON STDIN, AND A SAVED VALUE ONLY INTO THE REQUEST (DIVE-7314):
   # a jq argument is on every process's command line. $steps keeps the names,
   # so the audit rows below never hold a value.
-  local req sv="$saved"; [[ -n "$sv" ]] || sv='{}'
-  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" \
-      '{op:"input", steps:map(del(.kind, .intent) | if has("saved") then (.value = $v[0][.saved].value) | del(.saved) else . end)}
+  # DIVE-9520: and two checks that do not rest on what the agent declares, made
+  # live by the daemon (lib/input-gate.cjs): with pay=ask, no press on a page that
+  # reads as a payment page; a saved value only on the site it is bound to (the
+  # store's binding, else this site), read off the address bar before its field's click.
+  local req sv="$saved" pg=false bind; [[ -n "$sv" ]] || sv='{}'
+  [[ "$(jq -r '.pay // ""' <<<"$pol")" == ask ]] && pg=true
+  bind="$(_site_base "$site")"; [[ "$bind" == *.* ]] || bind="$bind.com"
+  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" --argjson pg "$pg" --arg bind "$bind" \
+      '{op:"input", pay_guard:$pg, steps:map(del(.kind, .intent, .host) | if has("saved") then (.value = $v[0][.saved].value) | (.host = (($v[0][.saved].host // "") | if . == "" then $bind else . end)) | del(.saved) else . end)}
        + (if $st == "" then {} else {settle:($st|tonumber)} end)' <<<"$steps")
   [[ -n "$saved" ]] && _audit_row "$_SITE_DIR" "input-saved" "$(jq -c '[.[] | .saved // empty]' <<<"$steps" | cut -c1-300)" 2>/dev/null
   local ans rc=0; ans=$(_daemon_call "$_SITE_DIR" "$(_input_req "$site" "$req")") || rc=$?
