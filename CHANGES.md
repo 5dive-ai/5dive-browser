@@ -8,6 +8,19 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — watch the box's browser without taking it, and see who is using it (DIVE-9527), 1.101.0
+- `5dive browser viewer <site> --watch --bind=<session>` mints a one-time, watch-only link
+  (`/browser/viewer/watch/<site>/<nonce>`). Its screen server runs view-only, so nothing the watcher
+  does reaches the browser, and redeeming it (`viewer-redeem --watch`) never takes the agent's turn,
+  never brings a tab forward and never resizes the window: the agent driving it carries on.
+- A watch sits beside a take-over view and neither ends the other. Take over is the viewer you
+  already know; Done is its `viewer-revoke`, which hands the browser back. `viewer-revoke --watch`
+  closes only the watch.
+- `5dive browser driver [--json]` says which browser on the box is open and who is using it right
+  now: an agent (by name), a person, or nobody. No browser open is a plain answer, not an error.
+- Root may pass `--seat=<seat>` with `--watch` to reach another seat's browser.
+- Ships ahead of DIVE-9520 (input-mode pay gate), which moves to 1.102.0 when it merges.
+
 ### Changed — a second job on the same signed-in site waits its turn instead of failing (DIVE-9513), 1.100.0
 - Box report 1643: an owner's 10-minute read-only watch logged "browser busy, nothing read" whenever an agent's
   snapshot or act held the same site. Every page verb refused at once unless the caller passed `--wait`.
