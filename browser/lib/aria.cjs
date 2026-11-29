@@ -1123,7 +1123,11 @@ async function stepRisk(page, step, sel) {
     // the description _labelIn left out, and the name goes. A ref that names
     // something else (a picked element under another name) is still read whole.
     const norm = (x) => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase();
-    const refSays = (refName && live && norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;
+    // DIVE-9520: a ref whose name IS the live label (the usual button: name and
+    // text both "Pay now") was joined to itself, and the owner's ask read
+    // 'button "Pay now | Pay now"'. Read once.
+    const refSays = (refName && live && norm(refName) === norm(live)) ? ''
+      : (refName && live && norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;
     label = cutUnits([refSays, live].filter(Boolean).join(' | '), 200);
     cls = classifyLabel(label);
   }

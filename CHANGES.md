@@ -18,6 +18,7 @@ that file stays where it is.
   address read just before that click is on the site the login is bound to and the page has not changed since.
 - An owner's yes to a payment is bound to the amount and payee they were shown; if either reads differently (or not at
   all) when the button is pressed, nothing is paid and they are asked again.
+- The ask names a button once: a button whose accessible name is its own text read 'button "Pay now | Pay now"'.
 - Normal mode: Space on a focused Pay button, and Enter on a Pay button or Buy link outside a form, are read as the
   press they are. An adapter recipe is guarded unless its file says `guard: false` (it still cannot run act-only steps).
 - One owner sign-in now serves every seat waiting on that site: a second seat's ask joins the first instead of sending

@@ -11,7 +11,7 @@ const t = (name, want, got) => {
 };
 
 // ---- S: normal mode's press classification (lib/aria.cjs stepRisk), fake DOM
-async function sArms(ariaPath) {
+async function sArms(ariaPath, labelsOnly = false) {
   const aria = require(ariaPath);
   const mk = (tag, text, extra = {}) => ({ tagName: tag, innerText: text, value: extra.value || '', form: extra.form || null,
     getAttribute: (k) => (extra.attrs || {})[k] ?? null, hasAttribute: (k) => k in (extra.attrs || {}),
@@ -29,6 +29,17 @@ async function sArms(ariaPath) {
     innerText: 'Total USD 60.64', location: { hostname: 'shop.example' }, activeElement: null };
   const page = { evaluate: async (fn, arg) => fn(arg), frames: () => [], mainFrame: () => page };
   const cls = async (step) => { const r = await aria.stepRisk(page, step, step.selector); return r ? r.cls : null; };
+  if (labelsOnly) {
+    // N: the label the owner's ask shows. A ref whose name is the button's text
+    // must read once ('Pay now', never 'Pay now | Pay now'); a ref that names
+    // something else keeps both halves.
+    const lab = async (step, sel) => { const r = await aria.stepRisk(page, step, sel); return r ? r.label : null; };
+    return [
+      await lab({ op: 'click', selector: 'ref=button/Pay now' }, '#pay'),
+      await lab({ op: 'click', selector: 'ref=button/pay  NOW' }, '#pay'),
+      await lab({ op: 'click', selector: 'ref=button/Checkout' }, '#pay'),
+    ];
+  }
   return [
     await cls({ op: 'press', key: 'Space', selector: '#pay' }),
     await cls({ op: 'press', key: ' ', selector: '#pay' }),
@@ -41,7 +52,7 @@ async function sArms(ariaPath) {
 }
 
 (async () => {
-  if (process.argv[2]) { console.log(JSON.stringify(await sArms(path.resolve(process.argv[2])))); return; }
+  if (process.argv[2]) { console.log(JSON.stringify(await sArms(path.resolve(process.argv[2]), process.argv[3] === 'labels'))); return; }
   const g = require(path.join(ROOT, 'browser', 'lib', 'input-gate.cjs'));
 
   // ---- P: what can press, and what reads as a payment page
@@ -136,6 +147,8 @@ async function sArms(ariaPath) {
   // ---- S: normal mode (lib/aria.cjs)
   t('S1-S7 Space on Pay, " " on Pay, Enter on a lone Pay button, Enter on a Buy link stop; Space in a textarea, Enter in a search form, Space on Next do not',
     ['pay', 'pay', 'pay', 'pay', null, null, null], await sArms(path.join(ROOT, 'browser', 'lib', 'aria.cjs')));
+  t('N1-N3 the ask reads a button once when its ref name is its text (any case or spacing); a ref naming something else keeps both',
+    ['Pay now', 'Pay now', 'Checkout | Pay now'], await sArms(path.join(ROOT, 'browser', 'lib', 'aria.cjs'), true));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
