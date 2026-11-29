@@ -1196,19 +1196,29 @@ HTML
     done
     lc '{"op":"input","pay_guard":true,"steps":[{"op":"click","x":640,"y":400},{"op":"type","value":"Z"}],"settle":300}' >/dev/null 2>"$TMP/l17a.err"; rc=$?
     t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
-    arm 'L17 on a page titled Checkout an unmarked click stops (73), nothing typed' '73 yes no' \
-      "$rc $(yn grep -q 'payment page' "$TMP/l17a.err") $(yn grep -qF 'CheckoutZ' <<<"$t")$(why "$TMP/l17a.err")"
+    # The daemon's own refusal is on stderr whatever happens: append it to the
+    # captured value only when the arm is off, so a right answer compares clean.
+    got="$rc $(yn grep -q 'payment page' "$TMP/l17a.err") $(yn grep -qF 'CheckoutZ' <<<"$t")"
+    [[ "$got" == '73 yes no' ]] || got+="$(why "$TMP/l17a.err")"
+    arm 'L17 on a page titled Checkout an unmarked click stops (73), nothing typed' '73 yes no' "$got"
     lc '{"op":"input","steps":[{"op":"click","x":640,"y":400},{"op":"press","key":"ctrl+end"},{"op":"type","value":"Y"}],"settle":300}' >/dev/null 2>"$TMP/l17b.err"; rc=$?
     t=""; for i in $(seq 1 50); do
       t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
       [[ "$t" == *CheckoutY* ]] && break; sleep 0.2
     done
-    arm "L17 ...CONTROL: the same plan with the owner's pay not on ask runs" '0 yes' "$rc $(yn grep -qF 'CheckoutY' <<<"$t")$(why "$TMP/l17b.err")"
+    got="$rc $(yn grep -qF 'CheckoutY' <<<"$t")"
+    [[ "$got" == '0 yes' ]] || got+=" title=$t$(why "$TMP/l17b.err")"
+    arm "L17 ...CONTROL: the same plan with the owner's pay not on ask runs" '0 yes' "$got"
     # A saved value bound to github.com after a click on a page that is not on it
     # (file://, read off the address bar): refused, nothing typed; and the click
     # after the address read still put the keyboard back in the page.
     lc '{"op":"input","steps":[{"op":"click","x":640,"y":400},{"op":"type","value":"S3CRET","host":"github.com"}],"settle":300}' >/dev/null 2>"$TMP/l17c.err"; rc=$?
-    arm 'L17 a saved value bound to github.com is not typed on a page off github.com (70)' '70 yes' "$rc $(yn grep -q 'is for github.com, and the page is not on it' "$TMP/l17c.err")$(why "$TMP/l17c.err")"
+    got="$rc $(yn grep -q 'is for github.com, and the page is not on it' "$TMP/l17c.err")"
+    [[ "$got" == '70 yes' ]] || got+="$(why "$TMP/l17c.err")"
+    arm 'L17 a saved value bound to github.com is not typed on a page off github.com (70)' '70 yes' "$got"
+    # The page is file:// (no host): the refusal names it, never an empty '()'.
+    arm "L17 ...the refusal names the page it is on, not an empty '()'" 'yes no' \
+      "$(yn grep -qF 'not on it (a file on this computer)' "$TMP/l17c.err") $(yn grep -qF 'not on it ()' "$TMP/l17c.err")"
     lc '{"op":"input","steps":[{"op":"press","key":"ctrl+end"},{"op":"type","value":"W"}],"settle":300}' >/dev/null 2>&1
     t=""; for i in $(seq 1 50); do
       t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)

@@ -128,6 +128,11 @@ async function sArms(ariaPath, labelsOnly = false) {
   be = fakeBe({ title: 'Sign in', url: 'https://github.com.evil.io/login' });
   ck = gate(be, saved, false); await ck(0);
   t('H3 a look-alike host is not the site', 70, ((await ck(1)) || {}).code);
+  // H8: a page with no host (file://) names what it is, never an empty '()'
+  be = fakeBe({ title: 'Sign in', url: 'file:///tmp/login.html' });
+  ck = gate(be, saved, false); await ck(0);
+  t('H8 a page with no host is named in the refusal, not left empty', [70, true, false],
+    [((r = await ck(1)) || {}).code, /not on it \(a file on this computer\)/.test(r && r.msg), /\(\)/.test(r && r.msg)]);
   let n = 0;
   be = fakeBe({ title: () => (n++ ? 'Other page' : 'Sign in to GitHub'), url: 'https://github.com/login' });
   ck = gate(be, saved, false); await ck(0);

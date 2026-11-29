@@ -101,7 +101,7 @@ function planGate(be, steps, { payGuard, site, keysReach, sleep }) {
       }
       if (!prev.url) return { code: 70, msg: `the page's address could not be read before the click into the field, so the saved login for ${s.host} was not typed. Nothing was typed.` };
       if (!totp.hostAllowed(prev.url, s.host)) {
-        let h = 'unknown'; try { h = new URL(prev.url).hostname; } catch (e) { /* stays unknown */ }
+        let h = 'unknown'; try { const u = new URL(prev.url); h = u.hostname || (u.protocol === 'file:' ? 'a file on this computer' : u.protocol.replace(/:$/, '') + ' page'); } catch (e) { /* stays unknown */ }
         return { code: 70, msg: `this saved login is for ${s.host}, and the page is not on it (${h}); nothing was typed` };
       }
       if ((await title()) !== prev.title) return { code: 70, msg: `the page changed after the click into the field, so the saved login for ${s.host} was not typed. Take a new shot and try again. Nothing was typed.` };
