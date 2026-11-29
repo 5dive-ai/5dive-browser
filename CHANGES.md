@@ -18,7 +18,7 @@ that file stays where it is.
   closes only the watch.
 - `5dive browser driver [--json]` says which browser on the box is open and who is using it right
   now: an agent (by name), a person, or nobody. No browser open is a plain answer, not an error.
-- Root may pass `--seat=<seat>` with `--watch` to reach another seat's browser.
+- Root may pass `--seat=<seat>` to `viewer`, `viewer-redeem` and `viewer-revoke` (with or without `--watch`) to reach another seat's browser, e.g. an agent's own public browser.
 - Ships ahead of DIVE-9520 (input-mode pay gate), which moves to 1.102.0 when it merges.
 
 ### Changed — a second job on the same signed-in site waits its turn instead of failing (DIVE-9513), 1.100.0
