@@ -26,7 +26,8 @@
 #   G9  liveness is per site inside a shared group
 #   G10 forget of a grouped site removes the site, never the group's browser
 #   G11 a link the plugin did not make is refused (rc 77), not followed
-#   G12 group ls --json, rename, default
+#   G12 group ls --json, rename, default; the CLI's forwarded --json
+#       (FIVEDIVE_JSON_MODE=1) answers JSON too, on every verb (DIVE-9530)
 #   G13 a group's browser serves its other sites over one socket (rendezvous
 #       name per site), and a stop removes the names it left dangling
 #   G14 the distribution-box path: Main FROM the profile holding Google, then
@@ -195,6 +196,25 @@ arm 'G12d json: own profiles listed' 'yes' "$(jq -r '(.own|index("old.test"))!=n
 "$BROWSER" group rename work "Work stuff" >/dev/null 2>&1
 arm 'G12e rename keeps the id, changes the name' 'Work stuff' "$("$BROWSER" group ls --json | jq -r '.groups[]|select(.id=="work")|.name')"
 arm 'G12f a group is addressed by its name too' '0' "$("$BROWSER" group move c.test 'work stuff' >/dev/null 2>&1; echo $?)"
+# G12g-k (DIVE-9530): the 5dive CLI strips a global --json out of argv before it
+# dispatches a plugin verb and forwards it as FIVEDIVE_JSON_MODE=1, so
+# `5dive browser group ls --json` reached _group_ls with NO --json and printed
+# the human list; the API's parseGroups() read null and the groups control
+# never showed. Red on the pre-fix tree: G12g/G12h/G12k.
+j="$(FIVEDIVE_JSON_MODE=1 "$BROWSER" group ls 2>/dev/null)"
+isjson() { jq -e . >/dev/null 2>&1 <<<"$1"; }
+arm 'G12g FIVEDIVE_JSON_MODE=1 with no --json: group ls answers JSON' 'yes' "$(yn isjson "$j")"
+arm 'G12h ...with the {default, groups, own} keys the API reads' 'default,groups,own' "$(jq -r 'keys|join(",")' <<<"$j" 2>/dev/null)"
+arm 'G12i FIVEDIVE_JSON_MODE=0 still prints the human list' 'no' "$(yn isjson "$(FIVEDIVE_JSON_MODE=0 "$BROWSER" group ls 2>/dev/null)")"
+arm 'G12j FIVEDIVE_JSON_MODE=1 and a literal --json together: same JSON' "$j" "$(FIVEDIVE_JSON_MODE=1 "$BROWSER" group ls --json 2>/dev/null)"
+# The sweep: every verb parser that takes a literal --json must also read the
+# forwarded one, or that verb is broken the same way through `5dive browser`.
+missing=$(awk '
+  /^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn=$1; sub(/\(\).*/,"",fn) }
+  /--json\)[^;]*json=1/ { lit[fn]=1 }
+  /FIVEDIVE_JSON_MODE/ { env[fn]=1 }
+  END { for (f in lit) if (!(f in env)) print f }' "$BROWSER" | sort | paste -sd, -)
+arm 'G12k every verb that parses --json also reads FIVEDIVE_JSON_MODE' '' "$missing"
 
 # ================================================================ G13
 if command -v python3 >/dev/null 2>&1; then

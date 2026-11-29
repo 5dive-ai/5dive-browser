@@ -19,12 +19,22 @@ that file stays where it is.
 - An owner's yes to a payment is bound to the amount and payee they were shown; if either reads differently (or not at
   all) when the button is pressed, nothing is paid and they are asked again.
 - The ask names a button once: a button whose accessible name is its own text read 'button "Pay now | Pay now"'.
+- A saved-login refusal on a page with no host (a local file) names it ("a file on this computer") instead of "()".
 - Normal mode: Space on a focused Pay button, and Enter on a Pay button or Buy link outside a form, are read as the
   press they are. An adapter recipe is guarded unless its file says `guard: false` (it still cannot run act-only steps).
 - One owner sign-in now serves every seat waiting on that site: a second seat's ask joins the first instead of sending
   another message, and Done wakes them all. "Access Denied" is a stop (the site refused), not a robot check to retry.
 - Tests: tests/browser_input_gate_unit.sh (+ tests/input_gate_unit.cjs), browser_approval_amount_unit.sh,
   browser_wait_seats_unit.sh, and L17 in browser_input_drive_unit.sh (real Chrome, CI).
+
+### Fixed — sign-in groups show again in the app: `group ls` and ten other verbs answer the CLI's forwarded --json (DIVE-9530), 1.100.1
+- `5dive browser group ls --json` printed the human list. The 5dive CLI strips a global `--json` out of argv before it
+  runs a plugin verb and passes it on as `FIVEDIVE_JSON_MODE=1`; `group ls` only looked for the literal flag. The API
+  read no groups, so the sign-in groups control never showed in Settings › Websites, or in a partner's cabinet.
+- Now `group ls`, `tree`, `read`, `snapshot`, `act`, `download`, `routine`, `replay`, `mint`, `tools` and the input
+  verbs read `FIVEDIVE_JSON_MODE=1` as `--json`, as `approvals policy` and `adapters pending` already did. `links`
+  is left as it is: it always prints JSON.
+- A harness arm fails if any verb that parses `--json` stops reading the forwarded one.
 
 ### Changed — a second job on the same signed-in site waits its turn instead of failing (DIVE-9513), 1.100.0
 - Box report 1643: an owner's 10-minute read-only watch logged "browser busy, nothing read" whenever an agent's
