@@ -15,6 +15,7 @@
 #   W5  a link redeemed under another session is refused and stays open
 #   W6  `driver --json`: the agent holding the lease is the driver (kind agent,
 #       its seat); the text line names it without "agent-"
+#   W6b the CLI's forwarded --json (FIVEDIVE_JSON_MODE=1) answers the same JSON
 #   W7  no lease: driver null, "nobody is using"
 #   W8  a person at a take-over view (kind human): driver kind person
 #   W9  nothing served: running false, "no browser is open"
@@ -134,6 +135,9 @@ j=$("$BROWSER" driver --json 2>/dev/null)
 arm 'W6 driver: the agent holding the lease drives' "true example.com agent agent-olivia" \
   "$(jq -r '[.running, .site, .driver.kind, .driver.seat] | join(" ")' <<<"$j")"
 arm 'W6 ...and the line names it plainly' "olivia is using the example.com browser" "$("$BROWSER" driver 2>/dev/null)"
+# The 5dive CLI strips a global --json and forwards it as FIVEDIVE_JSON_MODE=1
+# (DIVE-9530): through `5dive browser driver --json` there is no literal flag.
+arm 'W6b FIVEDIVE_JSON_MODE=1 with no --json: driver answers the same JSON' "$j" "$(FIVEDIVE_JSON_MODE=1 "$BROWSER" driver 2>/dev/null)"
 unlease
 j=$("$BROWSER" driver --json 2>/dev/null)
 arm 'W7 no lease: driver null, "nobody is using"' "true null|nobody is using the example.com browser" \

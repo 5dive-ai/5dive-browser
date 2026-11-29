@@ -1647,6 +1647,7 @@ USAGE
 
 _group_ls() {
   local json=0 a
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   for a in "$@"; do
     case "$a" in --json) json=1 ;; *) die "$E_USAGE" "unknown flag: $a" ;; esac
   done
@@ -4935,6 +4936,7 @@ _run_verify_in_session() {  # <adapter-file> <action> <profile-dir> <url> <expec
 # the browser that printed it does not have to still be running when it is used.
 cmd_tree() {
   local site="" url="" interactive=0 json=0 wait="" settle=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --interactive) interactive=1 ;;
@@ -7369,6 +7371,7 @@ _watch_redeem() {  # _watch_redeem <site> <session>
 # The pick, when there are several: one being driven, else the newest open.
 cmd_driver() {
   local json=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --json) json=1 ;;
@@ -8214,6 +8217,8 @@ READ_CAP_DEFAULT=30000
 _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   local kind="$1"; shift
   local site="" url="" out="" json=0 wait="$READ_WAIT_DEFAULT" wait_for="" full=0
+  # links already prints JSON, so only read takes the forwarded --json (DIVE-9530)
+  [[ "$kind" == read && "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1
   local -a more=()
   local cap="${FIVEDIVE_BROWSER_READ_CAP_MS:-$READ_CAP_DEFAULT}"
   while (($#)); do
@@ -8679,6 +8684,7 @@ _settle_json() {
 
 cmd_snapshot() {
   local site="" url="" out="" interactive=0 json=0 shot=1 full=0 wait="" settle="" wait_for="" delta=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --out=*)  out="${1#*=}" ;;
@@ -9581,6 +9587,7 @@ _act_upload_stage() {  # <steps-file> <stage>
 
 cmd_act() {
   local site="" url="" steps="" expect="" approved="" out="" json=0 wait="" settle="" shot=1
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   local wait_for="" interactive=0 expect_wait="${FIVEDIVE_BROWSER_EXPECT_WAIT_MS:-$ACT_EXPECT_WAIT_DEFAULT}" record=""
   _ACT_FULL=0; _ACT_LOOK=0; _ACT_RO=0
   local -a act_argv=("$@")
@@ -10123,6 +10130,7 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
 # .read-artifacts/<site>.<id>/downloads/ unless --out names a directory or a file.
 cmd_download() {
   local site="" url="" out="" json=0 target_dir="" target_file=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --out=*) out="${1#*=}" ;;
@@ -10409,6 +10417,7 @@ _routine_record() {  # <site> <name> <url> <steps> <expect> <wait-for> <stderr-f
 cmd_routine() {
   local sub="${1:-ls}"; shift || true
   local site="" name="" from="" json=0 f
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --from=*) from="${1#*=}"; [[ "$from" =~ ^[1-9][0-9]{0,2}$ ]] || die "$E_USAGE" "--from takes an act number (1 is the first); got: $from" ;;
@@ -10453,6 +10462,7 @@ cmd_routine() {
 
 cmd_replay() {
   local site="" name="" values="[]" json=0 from=1 approved="" wait="" input=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --values=*) values="${1#*=}" ;;
@@ -10815,6 +10825,7 @@ _tool_norm_fields() {  # <inputs|outputs> <json>
 cmd_mint() {
   local target="" name="" task="" url="" steps="" inputs='{}' outputs="" example="" access=read
   local expect="" wait_for="" from_routine="" private=0 trial=1 json=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --task=*)    task="${1#*=}" ;;
@@ -10982,6 +10993,7 @@ cmd_tools() {
   local sub="ls"
   case "${1:-}" in ls|show|forget) sub="$1"; shift ;; esac
   local site="" name="" json=0 f
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   while (($#)); do
     case "$1" in
       --json) json=1 ;;
@@ -14899,6 +14911,7 @@ _input_rc() {  # map the daemon's exit to this command's, with the handoff advic
 cmd_input_verb() {  # <verb> <site> [<url>] [flags]
   local verb="$1"; shift
   local site="" url="" out="" steps="" json=0 wait="" settle="" swait=""
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
   local -a act_argv=("$@")
   while (($#)); do
     case "$1" in

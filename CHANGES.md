@@ -21,6 +21,15 @@ that file stays where it is.
 - Root may pass `--seat=<seat>` to `viewer`, `viewer-redeem` and `viewer-revoke` (with or without `--watch`) to reach another seat's browser, e.g. an agent's own public browser.
 - Ships ahead of DIVE-9520 (input-mode pay gate), which moves to 1.102.0 when it merges.
 
+### Fixed — sign-in groups show again in the app: `group ls` and ten other verbs answer the CLI's forwarded --json (DIVE-9530), 1.100.1
+- `5dive browser group ls --json` printed the human list. The 5dive CLI strips a global `--json` out of argv before it
+  runs a plugin verb and passes it on as `FIVEDIVE_JSON_MODE=1`; `group ls` only looked for the literal flag. The API
+  read no groups, so the sign-in groups control never showed in Settings › Websites, or in a partner's cabinet.
+- Now `group ls`, `tree`, `read`, `snapshot`, `act`, `download`, `routine`, `replay`, `mint`, `tools` and the input
+  verbs read `FIVEDIVE_JSON_MODE=1` as `--json`, as `approvals policy` and `adapters pending` already did. `links`
+  is left as it is: it always prints JSON.
+- A harness arm fails if any verb that parses `--json` stops reading the forwarded one.
+
 ### Changed — a second job on the same signed-in site waits its turn instead of failing (DIVE-9513), 1.100.0
 - Box report 1643: an owner's 10-minute read-only watch logged "browser busy, nothing read" whenever an agent's
   snapshot or act held the same site. Every page verb refused at once unless the caller passed `--wait`.
