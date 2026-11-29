@@ -719,7 +719,8 @@ async function main() {
     const spec = STEPS[s && s.op];
     // DIVE-8241: a click by position and a read-only page script are an act's
     // (guarded) steps, never a recipe's: `run` keeps the closed vocabulary.
-    if (!spec && plan.guard === true && s && point.ACT_ONLY.has(s.op)) {
+    // DIVE-9520: a recipe is guarded too now, so `literal` (act's mark) is what admits them.
+    if (!spec && plan.guard === true && plan.literal === true && s && point.ACT_ONLY.has(s.op)) {
       try { return point.validate(s, i + 1); } catch (e) { die(E_NOTHING_RAN, e.message); }
     }
     if (!spec) {
@@ -852,8 +853,8 @@ async function main() {
       retry = r;
       // THE OWNER'S FOUR (DIVE-4943), checked on the live element BEFORE the
       // counter: a refused step was not entered, so a refusal on step one is
-      // still "nothing ran". Only `act` sets guard; an adapter recipe is a
-      // reviewed file and keeps its own contract.
+      // still "nothing ran". `act` always sets guard, and a recipe does unless
+      // its file says `guard: false` (DIVE-9520).
       if (plan.guard && !plan.approved) {
         const risk = await aria.stepRisk(page, s, sel);
         // THE OWNER'S POLICY (DIVE-4982): a kind they set to "allow" runs without

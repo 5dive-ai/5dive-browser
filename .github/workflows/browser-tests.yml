@@ -124,6 +124,9 @@ jobs:
       # DIVE-7164: the way to the pay page is not a payment; one owner yes.
       - name: pay-check harness
         run: bash tests/browser_pay_checkout_unit.sh
+      # DIVE-9520: input mode's pay check and saved-login site check, read live.
+      - name: input-gate harness
+        run: bash tests/browser_input_gate_unit.sh
       # DIVE-4997: reflex drafts a login check, the owner approves it, drift.
       # A fake reflex CLI whose candidates really match the fixtures.
       - name: reflex propose harness

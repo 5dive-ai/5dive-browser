@@ -84,6 +84,8 @@
 #           and the plan stops there (it used to report rc=0 over a lost click)
 #        L9 keyboard focus taken by another window is moved back before typing
 #        L7 shutdown takes Chrome with it
+#        L17 (DIVE-9520) on a page titled Checkout, with pay_guard, an unmarked click stops
+#           (73) and nothing after it runs; a saved value bound to another site is not typed
 #        L11 title_probe (DIVE-5388) reads a probe page's title in a tab of its own
 #           and closes only that tab; with a handoff open it does not navigate
 #        L12 a Chinese sentence with more distinct characters than the display
@@ -1151,6 +1153,36 @@ HTML
     got="$rc $(yn grep -qF "$PASTE_CODE" <<<"$t")"
     [[ "$got" == '0 yes' ]] || got+=" title=$t$(why "$TMP/l.pasteerr")"
     arm 'L15 a paste step puts a line of code into the page whole (quotes, commas), through ctrl+v' '0 yes' "$got"
+    # L17 (DIVE-9520) — the REAL daemon's live checks. The title now says
+    # Checkout (typed into the page): with pay_guard an UNMARKED click stops (73)
+    # before it runs, and the type after it never lands.
+    lc '{"op":"input","steps":[{"op":"press","key":"ctrl+end"},{"op":"type","value":" Checkout"}],"settle":300}' >/dev/null 2>&1
+    t=""; for i in $(seq 1 50); do
+      t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
+      [[ "$t" == *Checkout* ]] && break; sleep 0.2
+    done
+    lc '{"op":"input","pay_guard":true,"steps":[{"op":"click","x":640,"y":400},{"op":"type","value":"Z"}],"settle":300}' >/dev/null 2>"$TMP/l17a.err"; rc=$?
+    t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
+    arm 'L17 on a page titled Checkout an unmarked click stops (73), nothing typed' '73 yes no' \
+      "$rc $(yn grep -q 'payment page' "$TMP/l17a.err") $(yn grep -qF 'CheckoutZ' <<<"$t")$(why "$TMP/l17a.err")"
+    lc '{"op":"input","steps":[{"op":"click","x":640,"y":400},{"op":"press","key":"ctrl+end"},{"op":"type","value":"Y"}],"settle":300}' >/dev/null 2>"$TMP/l17b.err"; rc=$?
+    t=""; for i in $(seq 1 50); do
+      t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
+      [[ "$t" == *CheckoutY* ]] && break; sleep 0.2
+    done
+    arm "L17 ...CONTROL: the same plan with the owner's pay not on ask runs" '0 yes' "$rc $(yn grep -qF 'CheckoutY' <<<"$t")$(why "$TMP/l17b.err")"
+    # A saved value bound to github.com after a click on a page that is not on it
+    # (file://, read off the address bar): refused, nothing typed; and the click
+    # after the address read still put the keyboard back in the page.
+    lc '{"op":"input","steps":[{"op":"click","x":640,"y":400},{"op":"type","value":"S3CRET","host":"github.com"}],"settle":300}' >/dev/null 2>"$TMP/l17c.err"; rc=$?
+    arm 'L17 a saved value bound to github.com is not typed on a page off github.com (70)' '70 yes' "$rc $(yn grep -q 'is for github.com, and the page is not on it' "$TMP/l17c.err")$(why "$TMP/l17c.err")"
+    lc '{"op":"input","steps":[{"op":"press","key":"ctrl+end"},{"op":"type","value":"W"}],"settle":300}' >/dev/null 2>&1
+    t=""; for i in $(seq 1 50); do
+      t=$("$REAL_DAEMON" call "$LP/s.sock" <<<'{"op":"title"}' 2>/dev/null | jq -r .title)
+      [[ "$t" == *YW* ]] && break; sleep 0.2
+    done
+    arm 'L17 ...no S3CRET on the page, and the next type lands in it (the address read gave the keyboard back)' 'no yes' \
+      "$(yn grep -qF 'S3CRET' <<<"$t") $(yn grep -qF 'YW' <<<"$t")"
     lc '{"op":"shutdown"}' >/dev/null 2>&1
     for i in $(seq 1 100); do kill -0 "$LD" 2>/dev/null || break; sleep 0.05; done
     chrome_up() { pgrep -f -- "--user-data-dir=$LP" >/dev/null; }

@@ -49,6 +49,7 @@ const path = require('path');
 const cp = require('child_process');
 const aria = require(path.join(__dirname, '..', 'lib', 'aria.cjs'));
 const point = require(path.join(__dirname, '..', 'lib', 'point.cjs'));   // DIVE-8241
+const inputGate = require(path.join(__dirname, '..', 'lib', 'input-gate.cjs'));   // DIVE-9520
 // DIVE-4951: the seat's own proxy — the same parser the cold driver uses, so the
 // served browser and a cold run cannot leave through two different routes.
 const proxy = require(path.join(__dirname, '..', 'lib', 'proxy.cjs'));
@@ -1347,7 +1348,8 @@ async function planRequest(ctx, req, send, end) {
       const spec = STEPS[s && s.op];
       // DIVE-8241: a click by position and a read-only page script are an act's
       // (guarded) steps, never a recipe's: `run` keeps the closed vocabulary.
-      if (!spec && req.guard === true && s && point.ACT_ONLY.has(s.op)) {
+      // DIVE-9520: a recipe is guarded too now, so `literal` (act's mark) is what admits them.
+      if (!spec && req.guard === true && req.literal === true && s && point.ACT_ONLY.has(s.op)) {
         try { return point.validate(s, i + 1); } catch (e) { e.nothingRan = true; throw e; }
       }
       if (!spec) {
@@ -2255,6 +2257,8 @@ async function inputRequest(be, profile, req, send, end, behalf) {
       }
     }
     let ran = 0;
+    // DIVE-9520: the payment page and the saved login's site, read live (lib/input-gate.cjs).
+    const gate = inputGate.planGate(be, steps, { payGuard: req.pay_guard === true, site, keysReach: keysReachBrowser, sleep: sleepMs });
     try {
       for (let i = 0; i < steps.length; i++) {
         const s = steps[i], where = `step ${i + 1} (${s.op})`;
@@ -2264,6 +2268,8 @@ async function inputRequest(be, profile, req, send, end, behalf) {
         // navigated does not type into a page still coming up. Cheap when the
         // page is quiet already: one title read.
         if (s.op !== 'wait') await settled(be);
+        const stop = await gate(i);
+        if (stop) throw Object.assign(new Error(`${where}: ${stop.msg}`), { refused: true, code: stop.code });
         ran++;
         try {
           switch (s.op) {
@@ -2326,10 +2332,10 @@ async function inputRequest(be, profile, req, send, end, behalf) {
       send({ t: 'err', msg: e.message });
       if (!ran) {
         send({ t: 'err', msg: 'not one input step ran, so nothing was typed or clicked.' });
-        return end(e.refused ? E_UNAVAILABLE : E_NOTHING_RAN);
+        return end(e.code || (e.refused ? E_UNAVAILABLE : E_NOTHING_RAN));
       }
       try { out({ ...(await screenOf(be)), act_report: true, steps_run: ran }); } catch (e2) { /* the report is best effort */ }
-      return end(E_FAILED);
+      return end(e.code || E_FAILED);
     }
     const ms = Number.isFinite(Number(req.settle)) && req.settle !== undefined ? Number(req.settle) : INPUT_SETTLE_MS;
     if (ms > 0) await sleepMs(Math.min(ms, INPUT_MAX_WAIT_MS));

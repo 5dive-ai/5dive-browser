@@ -955,6 +955,11 @@ function _labelIn(arg) {
   };
   if (arg.op !== 'press') return txt(el);
   const form = el.form || (el.closest && el.closest('form'));
+  // DIVE-9520: ENTER ON A BUTTON OR LINK PRESSES IT, form or none. With no form
+  // this read '', so Enter on a lone Pay button (by CSS selector) went through.
+  const tag = String(el.tagName || '').toLowerCase();
+  const role = String((el.getAttribute && el.getAttribute('role')) || '').toLowerCase();
+  if (tag === 'button' || (tag === 'a' && el.hasAttribute && el.hasAttribute('href')) || btnValue(el) || role === 'button' || role === 'link' || role === 'menuitem') return txt(el);
   if (!form) return '';
   const sub = form.querySelector('button[type=submit],input[type=submit],button:not([type])');
   return txt(sub) || String(form.getAttribute('action') || '');
@@ -1088,6 +1093,9 @@ async function stepRisk(page, step, sel) {
   let cls = null, label = '';
   let at = page, inSel = sel;   // a control inside a frame is read in its frame (DIVE-6966)
   try { ({ at, sel: inSel } = await frameFor(page, sel)); } catch (e) { at = page; inSel = sel; }
+  // DIVE-9520: SPACE PRESSES A FOCUSED BUTTON, as a click does, so it is read as
+  // one: the element's own label, the field rule included (Space in a text box types).
+  if (step.op === 'press' && /^(Space| )$/i.test(String(step.key || ''))) step = { ...step, op: 'click' };
   if (step.op === 'press') {
     const key = String(step.key || '');
     if (!/(^|\+)Enter$/i.test(key)) return null;

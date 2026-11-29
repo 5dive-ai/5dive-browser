@@ -487,9 +487,10 @@ usage() {
                                       # execute an adapter action, deterministically,
                                       # inside the logged-in profile. The verdict is an
                                       # out-of-band re-read of the artifact, never the
-                                      # executor's exit status. An action with
-                                      # `guard: true` stops before a send (exit 73) like
-                                      # act; re-run it with --approved-id=<id>.
+                                      # executor's exit status. An action stops before
+                                      # a step the owner's policy asks for (exit 73)
+                                      # like act, unless it says `guard: false`;
+                                      # re-run it with --approved-id=<id>.
   5dive browser shot <site> <url> [--out=<png>] [--dom=<file>] [--size=WxH|--full]
                                       # render a page INSIDE the logged-in profile:
                                       # a PNG (and the DOM) of what you would see.
@@ -4548,8 +4549,11 @@ cmd_run() {
   # ARGUMENTS choose the recipient and the words (a mail) does. Then the executor
   # stops in front of the send exactly as it does for `act` (exit 73), and the
   # owner's yes is bound to this action with these arguments, once.
+  # DIVE-9520: GUARDED UNLESS THE RECIPE SAYS `guard: false`. Only google.com.json
+  # said true, so every other recipe's Pay or Post ran past the owner's policy; a
+  # reviewed file that truly must not stop says so in the file, where review sees it.
   local guard is_approved=false hash=""
-  guard=$(jq -r --arg a "$action" '.actions[$a].guard == true' "$f")
+  guard=$(jq -r --arg a "$action" '.actions[$a].guard != false' "$f")
   if [[ "$guard" == true ]]; then
     hash="$(_act_hash "$site" "$(jq -c --arg a "$action" --argjson args "$args" '{run:$a, steps:.actions[$a].steps, args:$args}' "$f")")"
     if [[ -n "$approved" ]]; then
@@ -14595,6 +14599,10 @@ _input_rc() {  # map the daemon's exit to this command's, with the handoff advic
   local rc="$1" site="$2"
   case "$rc" in
     0) return 0 ;;
+    # DIVE-9520: the daemon stopped a press on a payment page (its message says
+    # why and names the handoff). The owner's, like a marked pay.
+    73) _audit_row "$_SITE_DIR" "input-pay-page" "stopped: a press on a page that reads as a payment page" 2>/dev/null || true
+        exit "$E_NEEDS_OWNER" ;;
     # DIVE-7881: a robot check is the agent's to try first (76, not ready yet:
     # the plan stopped so nothing was typed into it); the owner's gate keeps 75.
     75) if _gate_on robot "$site"; then
@@ -14641,6 +14649,7 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
         printf '  paste puts code or any long text in whole, through the clipboard: a code editor changes text typed key by key.\n'
         printf '  a login the owner saved: click the field, then {"op":"type","saved":"<name>.password"} (or paste); typed in, never shown.\n'
         printf '  a step that pays, publishes, sends or deletes says so with "kind", and the owner'"'"'s policy applies.\n'
+        printf '  with pay on ask, a click, Enter or Space on a page that reads as a payment page stops, labeled or not.\n'
         return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) if [[ -z "$site" ]]; then site="$1"; elif [[ -z "$url" ]]; then url="$1"; else die "$E_USAGE" "unexpected argument: $1"; fi ;;
@@ -14804,9 +14813,15 @@ _input_act() {  # <site> <url> <steps> <out> <json> <lease-wait> <settle> [<save
   # THE STEPS GO ON STDIN, AND A SAVED VALUE ONLY INTO THE REQUEST (DIVE-7314):
   # a jq argument is on every process's command line. $steps keeps the names,
   # so the audit rows below never hold a value.
-  local req sv="$saved"; [[ -n "$sv" ]] || sv='{}'
-  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" \
-      '{op:"input", steps:map(del(.kind, .intent) | if has("saved") then (.value = $v[0][.saved].value) | del(.saved) else . end)}
+  # DIVE-9520: and two checks that do not rest on what the agent declares, made
+  # live by the daemon (lib/input-gate.cjs): with pay=ask, no press on a page that
+  # reads as a payment page; a saved value only on the site it is bound to (the
+  # store's binding, else this site), read off the address bar before its field's click.
+  local req sv="$saved" pg=false bind; [[ -n "$sv" ]] || sv='{}'
+  [[ "$(jq -r '.pay // ""' <<<"$pol")" == ask ]] && pg=true
+  bind="$(_site_base "$site")"; [[ "$bind" == *.* ]] || bind="$bind.com"
+  req=$(jq -c --slurpfile v <(printf '%s' "$sv") --arg st "$settle" --argjson pg "$pg" --arg bind "$bind" \
+      '{op:"input", pay_guard:$pg, steps:map(del(.kind, .intent, .host) | if has("saved") then (.value = $v[0][.saved].value) | (.host = (($v[0][.saved].host // "") | if . == "" then $bind else . end)) | del(.saved) else . end)}
        + (if $st == "" then {} else {settle:($st|tonumber)} end)' <<<"$steps")
   [[ -n "$saved" ]] && _audit_row "$_SITE_DIR" "input-saved" "$(jq -c '[.[] | .saved // empty]' <<<"$steps" | cut -c1-300)" 2>/dev/null
   local ans rc=0; ans=$(_daemon_call "$_SITE_DIR" "$(_input_req "$site" "$req")") || rc=$?
