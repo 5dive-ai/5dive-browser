@@ -1457,6 +1457,11 @@ async function planRequest(ctx, req, send, end) {
               send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
             } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
           }
+          // DIVE-9520: an approved step pays only what the owner was shown.
+          if (req.guard && req.approved && req.approved_bind && req.approved_bind.step === i + 1) {
+            const no = aria.approvalHolds(req.approved_bind, await point.pointRisk(page, s));
+            if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
+          }
           stepsRun++;
           send({ t: 'log', line: `  ${where}: ${await point.runPoint(page, s, { timeoutMs: stepMs })}` });
         }
@@ -1475,6 +1480,11 @@ async function planRequest(ctx, req, send, end) {
         if (risk && Array.isArray(req.allow_kinds) && req.allow_kinds.includes(risk.cls)) {
           send({ t: 'err', msg: aria.OWNER_ALLOWED_PREFIX.trim() + ' ' + JSON.stringify({ ...risk, step: i + 1, op: s.op }) });
         } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
+      }
+      // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
+      if (req.guard && req.approved && req.approved_bind && req.approved_bind.step === i + 1) {
+        const no = aria.approvalHolds(req.approved_bind, await aria.stepRisk(page, s, sel));
+        if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
       }
       stepsRun++;
       // A REF WHOSE ELEMENT THE PAGE REPLACED IS FOUND AGAIN (DIVE-5335), never a

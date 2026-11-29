@@ -4559,7 +4559,7 @@ cmd_run() {
     if [[ -n "$approved" ]]; then
       local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
       case "$grc" in
-        0) is_approved=true ;;
+        0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
         2) die "$E_NEEDS_OWNER" "approval $approved was given for a different run. An owner's yes covers exactly the action and arguments they were shown; ask again for these." ;;
         3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
         *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -4661,8 +4661,8 @@ cmd_run() {
   local may=0; _retry_possible && may=1
   local plan; plan=$(jq -c --arg a "$action" --arg profile "$dir" --argjson args "$args" \
       --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "$(_policy_allowed)" \
-      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" \
-      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, allow_kinds: $ak} + $lj + $gt' "$f")
+      --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --argjson bd "${_ACT_BIND:-null}" \
+      '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, approved_bind: $bd, allow_kinds: $ak} + $lj + $gt' "$f")
   # THE LEASE TRAVELS WITH THE PLAN, and it is what the executor re-checks before
   # every single step. Handing it over once and trusting the first check would be
   # a lease that protects keystroke one: the case it has to cover is a PERSON
@@ -4700,7 +4700,8 @@ _run_session_plan() {  # <adapter> <action> <args> <settle> <guard> <approved> <
       --argjson args "$3" --argjson l "$(_daemon_lease_json)" \
       --argjson st "$(_settle_json "$4")" --argjson g "$5" --argjson ap "$6" \
       --argjson ak "$(_policy_allowed)" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
-      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, allow_kinds:$ak} + $st + $l + $lj + $gt'
+      --argjson bd "${_ACT_BIND:-null}" \
+      '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt'
 }
 
 # WHAT FOLLOWS EITHER EXECUTOR, in one place for the reason _run_verify is one
@@ -8849,6 +8850,16 @@ _act_grant_ok() {  # _act_grant_ok <id> <hash> -> 0 if a live grant for exactly 
   return 0
 }
 
+# What a live grant was bound to beyond the steps (DIVE-9520): the step the owner
+# saw and its amount and payee, as JSON, or null (an old grant, or an ask that
+# showed neither). Read only after _act_grant_ok said the grant is the owner's.
+_ACT_BIND=null
+_act_grant_bind() {  # <id>
+  local d b; d="$(_approval_dir)" || { echo null; return 0; }
+  b=$(jq -c 'if (.bind | type) == "object" and (.bind.step | type) == "number" then .bind else null end' "$d/$1.granted" 2>/dev/null)
+  printf '%s\n' "${b:-null}"
+}
+
 # THE ASK — written down where `approve` finds it, and said to the agent. Shared
 # by `act` and by a guarded `run` (DIVE-4984). The executor's 5dive-needs-owner
 # line in <stderr-file> says which step stopped and why; <args> is the run's
@@ -8879,6 +8890,9 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
          > "$ad/$_ASK_ID.json" || _ASK_ID=""
   fi
   printf '%s: STOPPED before step %s — it would %s ("%s") on %s. That is the owner'"'"'s call, not the agent'"'"'s.\n' "$PROG" "$_ASK_STEP" "$verb" "$_ASK_LABEL" "$(_site_base "$site")" >&2
+  # DIVE-9520: an approved step whose page no longer shows what the owner said yes to.
+  local chg; chg=$(jq -r '.changed // ""' <<<"$why" 2>/dev/null)
+  [[ -n "$chg" ]] && printf '  The page changed since the owner said yes (%s), so that yes does not cover it. This is a new ask.\n' "$chg" >&2
   local what; what=": $pline"
   [[ -n "$pline" ]] || what=" — the page did not show what it will ${_ASK_CLS/publish/post}; see the screenshot"
   if [[ -n "$shot" ]]; then
@@ -9454,7 +9468,7 @@ cmd_act() {
   if [[ -n "$approved" ]]; then
     local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
     case "$grc" in
-      0) is_approved=true ;;
+      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
       2) die "$E_NEEDS_OWNER" "approval $approved was given for different steps. An owner's yes covers exactly what they were shown; ask again for these." ;;
       3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
       *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
@@ -9516,8 +9530,8 @@ cmd_act() {
         --arg h "$stage/page.html" --arg m "$stage/after.json" --arg sh "$png" \
         --arg t "$stage/tree.json" --argjson r "$report" --argjson ak "$allow_kinds" \
         --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --arg dl "$stage/downloads" --argjson sm "$ACT_STEP_MS" \
-        --argjson ro "$_ACT_RO" \
-        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, step_ms:$sm,
+        --argjson ro "$_ACT_RO" --argjson bd "${_ACT_BIND:-null}" \
+        '$sf[0] as $s | {profile:$p, steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, step_ms:$sm,
           report:(if $ro == 1 then {meta:$m, bare:true}
                   else ({html:$h, meta:$m, tree:$t, shot:(if $sh=="" then null else $sh end), downloads:$dl} + $r) end)} + $lj + $gt')
     FIVEDIVE_BROWSER_PROFILE="$_PG_DIR" FIVEDIVE_BROWSER_CHROME="$chrome" \
@@ -9796,8 +9810,8 @@ _act_session() {  # <site> <steps-file> <approved> <shot> <settle> <report> <all
   plan=$(jq -nc --slurpfile sf "$steps_file" --argjson a "$is_approved" --argjson sh "$shot" --argjson ro "${_ACT_RO:-0}" \
       --argjson l "$(_daemon_lease_json)" --argjson st "$(_settle_json "$settle")" --argjson r "$report" \
       --argjson ak "$allow_kinds" --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" 0)" --argjson stay "$_ACT_STAY" \
-      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" \
-      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
+      --argjson sm "$ACT_STEP_MS" --arg xs "$xs" --argjson bd "${_ACT_BIND:-null}" \
+      '$sf[0] as $s | {op:"plan", steps:$s, args:{}, literal:true, guard:true, approved:$a, approved_bind:$bd, allow_kinds:$ak, stay:($stay==1), step_ms:$sm,
         look:($ro != 1), split:true,
         report:(if $ro == 1 then {bare:true} else ({shot:($sh==1), tree:true, downloads:true} + $r) end)}
        + (if $xs == "" then {} else {extract:$xs} end) + $st + $l + $lj + $gt')
@@ -10957,8 +10971,16 @@ cmd_approve() {
   if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
   local g="$d/$id.granted" tmp
   tmp="$(mktemp "$d/.grant.XXXXXX")" || die "$E_UNAVAILABLE" "cannot write the grant in $d"
-  if jq -n --arg id "$id" --arg h "$(jq -r .hash "$req")" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
-       --arg by "${SUDO_USER:-$(id -un)}" '{id:$id, hash:$h, expires_at:$exp, approved_by:$by}' > "$tmp" \
+  # DIVE-9520: the grant carries what the owner was just shown (the step, its amount
+  # and payee), and the executor re-reads them before the press: a yes is to that.
+  if jq --arg id "$id" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
+       --arg by "${SUDO_USER:-$(id -un)}" \
+       '{id:$id, hash:.hash, expires_at:$exp, approved_by:$by}
+        + ((.payload // {}) as $p | if ($p | type) == "object" and (($p.amount // "") != "" or ($p.payee // "") != "")
+            then {bind:({step:(.step | tonumber? // null), cls:.class, label:.label}
+                        + (if ($p.amount // "") != "" then {amount:$p.amount} else {} end)
+                        + (if ($p.payee // "") != "" then {payee:$p.payee} else {} end))}
+            else {} end)' "$req" > "$tmp" \
      && chmod 0644 "$tmp" && mv -f -- "$tmp" "$g"; then
     printf 'approved: %s — good for %s minutes, for exactly those steps, once.\n' "$id" "$((APPROVAL_TTL/60))"
   else

@@ -840,6 +840,11 @@ async function main() {
               process.stderr.write(aria.OWNER_ALLOWED_PREFIX + JSON.stringify({ ...risk, step: i + 1, op: s.op }) + '\n');
             } else if (risk) { needsOwner = { ...risk, step: i + 1, op: s.op }; break; }
           }
+          // DIVE-9520: an approved step pays only what the owner was shown.
+          if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
+            const no = aria.approvalHolds(plan.approved_bind, await point.pointRisk(page, s));
+            if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
+          }
           stepsRun++;
           acted = true;
           process.stderr.write(`  ${where}: ${await point.runPoint(page, s, { timeoutMs: stepMs })}\n`);
@@ -865,6 +870,11 @@ async function main() {
           needsOwner = { ...risk, step: i + 1, op: s.op };
           break;
         }
+      }
+      // DIVE-9520: an approved step pays only what the owner was shown (aria.approvalHolds).
+      if (plan.guard && plan.approved && plan.approved_bind && plan.approved_bind.step === i + 1) {
+        const no = aria.approvalHolds(plan.approved_bind, await aria.stepRisk(page, s, sel));
+        if (no) { needsOwner = { ...no, step: i + 1, op: s.op }; break; }
       }
       stepsRun++;  // entered, not completed — see stepsRun above
       if (s.op !== 'goto') acted = true;
