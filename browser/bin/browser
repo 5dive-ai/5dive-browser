@@ -14726,6 +14726,8 @@ cmd_input_verb() {  # <verb> <site> [<url>] [flags]
   case "$verb" in tree|read|links|run) _input_refuse_dom "$verb" "$site" ;; esac
   [[ -z "$settle" || "$settle" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "--settle takes milliseconds; got: $settle"
   [[ -z "$swait" || "$swait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "--wait takes milliseconds; got: $swait"
+  # No lease flag: the box default (DIVE-9513), resolved before the check below.
+  [[ -n "$wait" ]] || wait="$(_lease_wait_default)"
   [[ "$wait" == no || "$wait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "the lease wait takes seconds; got: $wait"
   if [[ -n "$url" ]]; then
     [[ "$url" =~ ^https?://[^/]+ ]] || die "$E_USAGE" "input mode opens only http(s) pages; got: $url"
@@ -14947,6 +14949,8 @@ cmd_clipboard() {
   [[ -n "$name" ]] || die "$E_USAGE" "the clipboard goes only into the secret store, never to the screen or a file: 5dive browser clipboard $site --to-secret=<NAME>"
   [[ "$name" =~ ^[A-Z_][A-Z0-9_]{0,63}$ ]] || die "$E_USAGE" "--to-secret takes a variable name, e.g. CJ_API_KEY; got: $name"
   [[ "$conn" =~ ^[a-z0-9][a-z0-9-]{0,39}$ ]] || die "$E_USAGE" "--connector takes a connector name, e.g. tools; got: $conn"
+  # No lease flag: the box default (DIVE-9513), resolved before the check below.
+  [[ -n "$wait" ]] || wait="$(_lease_wait_default)"
   [[ "$wait" == no || "$wait" =~ ^[0-9]{1,5}$ ]] || die "$E_USAGE" "the lease wait takes seconds; got: $wait"
   _valid_site "$site" && ! _is_public "$site" || die "$E_USAGE" "'$site' is not a site with a window of its own"
   _site_is_input "$site" || die "$E_UNAVAILABLE" "$site is served as the automated browser, so there is no window clipboard to read. This works on a site in input mode (its adapter says \"drive\": \"input\"). Nothing was saved."
