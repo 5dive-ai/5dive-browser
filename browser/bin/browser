@@ -4622,6 +4622,17 @@ cmd_run() {
   # reviewed file that truly must not stop says so in the file, where review sees it.
   local guard is_approved=false hash=""
   guard=$(jq -r --arg a "$action" '.actions[$a].guard != false' "$f")
+  # A recipe guarded only BY DEFAULT (no guard key) is held to the owner's own
+  # policy, not to the page-read escalation (DIVE-7972) that turns publish and
+  # send to ask after any page read: that layer is for steps the agent wrote or
+  # arguments that pick the recipient and words, and a recipe opts into it with
+  # `guard: true` (google.com.json). Without this, every existing publish recipe
+  # began asking whenever the seat had read any page in the last 30 minutes.
+  if [[ "$guard" == true ]] && [[ "$(jq -r --arg a "$action" '.actions[$a] | has("guard")' "$f")" != true ]]; then
+    _RUN_AK="$(_policy_allowed_base)"
+  else
+    _RUN_AK="$(_policy_allowed)"
+  fi
   if [[ "$guard" == true ]]; then
     hash="$(_act_hash "$site" "$(jq -c --arg a "$action" --argjson args "$args" '{run:$a, steps:.actions[$a].steps, args:$args}' "$f")")"
     if [[ -n "$approved" ]]; then
@@ -4728,7 +4739,7 @@ cmd_run() {
 
   local may=0; _retry_possible && may=1
   local plan; plan=$(jq -c --arg a "$action" --arg profile "$dir" --argjson args "$args" \
-      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "$(_policy_allowed)" \
+      --argjson g "$guard" --argjson ap "$is_approved" --argjson ak "${_RUN_AK:-$(_policy_allowed)}" \
       --argjson gt "$(_gates_json "$site")" --argjson lj "$(_landing_json "$site" "$may")" --argjson bd "${_ACT_BIND:-null}" \
       '{profile: $profile, steps: .actions[$a].steps, args: $args, guard: $g, approved: $ap, approved_bind: $bd, allow_kinds: $ak} + $lj + $gt' "$f")
   # THE LEASE TRAVELS WITH THE PLAN, and it is what the executor re-checks before
@@ -4767,7 +4778,7 @@ _run_session_plan() {  # <adapter> <action> <args> <settle> <guard> <approved> <
   jq -nc --argjson steps "$(jq -c --arg a "$2" '.actions[$a].steps' "$1")" \
       --argjson args "$3" --argjson l "$(_daemon_lease_json)" \
       --argjson st "$(_settle_json "$4")" --argjson g "$5" --argjson ap "$6" \
-      --argjson ak "$(_policy_allowed)" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
+      --argjson ak "${_RUN_AK:-$(_policy_allowed)}" --argjson gt "$(_gates_json "$7")" --argjson lj "$(_landing_json "$7" 0)" \
       --argjson bd "${_ACT_BIND:-null}" \
       '{op:"plan", steps:$steps, args:$args, guard:$g, approved:$ap, approved_bind:$bd, allow_kinds:$ak} + $st + $l + $lj + $gt'
 }
@@ -8886,6 +8897,10 @@ _policy_json() {
     '$d | with_entries(.value = (if $c[.key] == "ask" or $c[.key] == "allow" or $c[.key] == "always" then $c[.key] else $d[.key] end))'
 }
 _policy_allowed() { _policy_effective | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
+# The owner's policy alone, without the page-read escalation: what a run recipe
+# guarded only by default is held to (DIVE-9520). Kept apart from the line above,
+# which T7972e's mutant matches byte for byte.
+_policy_allowed_base() { _policy_json | jq -c '[to_entries[] | select(.value == "allow" or .value == "always") | .key]'; }
 # What an act is held to: the owner's policy, with publish and send turned to ask
 # when a page was read this turn (DIVE-7972, see _page_read_recent). The owner's
 # own view and the setter keep reading _policy_json, so this never gets written

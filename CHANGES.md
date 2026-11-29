@@ -21,7 +21,7 @@ that file stays where it is.
 - The ask names a button once: a button whose accessible name is its own text read 'button "Pay now | Pay now"'.
 - A saved-login refusal on a page with no host (a local file) names it ("a file on this computer") instead of "()".
 - Normal mode: Space on a focused Pay button, and Enter on a Pay button or Buy link outside a form, are read as the
-  press they are. An adapter recipe is guarded unless its file says `guard: false` (it still cannot run act-only steps).
+  press they are. An adapter recipe is guarded unless its file says `guard: false` (it still cannot run act-only steps). A recipe with no `guard` key follows the owner's policy (paying asks), but a page read just before does not make its post or send ask; a recipe that says `guard: true` still asks in that case.
 - One owner sign-in now serves every seat waiting on that site: a second seat's ask joins the first instead of sending
   another message, and Done wakes them all. "Access Denied" is a stop (the site refused), not a robot check to retry.
 - Tests: tests/browser_input_gate_unit.sh (+ tests/input_gate_unit.cjs), browser_approval_amount_unit.sh,

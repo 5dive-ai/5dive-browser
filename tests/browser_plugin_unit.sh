@@ -6953,6 +6953,25 @@ t  'T35g ...and does not spend the mail'"'"'s yes' yes "$([[ -f "$A35/$YES35.gra
 run t35env "$BROWSER" run x publish --body=hi --approved-id=nobody-000000000000
 t  'T35g ...and an id nobody approved stops for the owner too (73)' 73 "$RC"
 tc 'T35g ...saying it has not been given' 'has not been given' "$ERR"
+# DIVE-9520 it6: a recipe guarded only BY DEFAULT is held to the owner's policy,
+# not to the page-read escalation (DIVE-7972) — the totp L1 publish stopped on a
+# page another harness had read. `guard: true` (the shipped mail) keeps it.
+POL35S="$TMP/t35/pol-standard.json"
+printf '%s\n' '{"pay":"ask","publish":"allow","send":"allow","delete":"allow"}' > "$POL35S"
+mkdir -p "$TMP/t35/nokey"
+jq 'del(.actions.send.guard)' "$FIVEDIVE_BROWSER_ADAPTER_DIR/google.com.json" > "$TMP/t35/nokey/google.com.json"
+t  'T35g (precondition) the no-key copy of the mail recipe carries no guard key' 'false' "$(jq -r '.actions.send|has("guard")' "$TMP/t35/nokey/google.com.json")"
+printf '%s https://evil.t35.test/comment\n' "$(date +%s)" > "$A35/.page-read"
+: > "$PWREC"
+t35send - FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/nokey" FIVEDIVE_BROWSER_APPROVAL_POLICY="$POL35S" FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
+t  'T35g a recipe with no guard key, a page read just now, send=allow: the send is clicked' '1' "$(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
+tn 'T35g ...with no page-read stop' 'a page was read' "$ERR"
+printf '%s https://evil.t35.test/comment\n' "$(date +%s)" > "$A35/.page-read"
+: > "$PWREC"
+t35send - FIVEDIVE_BROWSER_APPROVAL_POLICY="$POL35S" FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
+t  'T35g [control] the shipped recipe says guard:true: same page read, it stops before the click (73)' '73 0' "$RC $(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
+tc 'T35g ...saying a page was read' 'a page was read in the last 30 min (https://evil.t35.test/comment)' "$ERR"
+rm -f "$A35/.page-read"
 
 # --- T35h documented where agents and people read it --------------------------------------
 run bash "$BROWSER" --help
