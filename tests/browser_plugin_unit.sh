@@ -6931,8 +6931,28 @@ mkdir -p "$TMP/t35/bad"; cp "$TMP/t35/bad.json" "$TMP/t35/bad/google.com.json"
 : > "$PWREC"
 run t35env FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/bad" "$BROWSER" run google.com send --to=a@b.test --subject=s --body=b
 t  'T35g a scope on a curl verify is refused before a step (64)' '64 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
-run t35env "$BROWSER" run x publish --body=hi --approved-id="$AID35"
-t  'T35g --approved-id on an action with no guard is refused' 64 "$RC"
+# DIVE-9520: a recipe is guarded unless it SAYS `guard: false`, so the refusal
+# below is for a recipe that opts out in the file, where review sees it.
+mkdir -p "$TMP/t35/unguarded"
+jq '.actions.publish.guard = false' "$FIVEDIVE_BROWSER_ADAPTER_DIR/x.json" > "$TMP/t35/unguarded/x.json"
+: > "$PWREC"
+run t35env FIVEDIVE_BROWSER_ADAPTER_DIR="$TMP/t35/unguarded" "$BROWSER" run x publish --body=hi --approved-id="$AID35"
+t  'T35g --approved-id on an action that says guard:false is refused (64)' '64 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
+tc 'T35g ...because it asks the owner nothing' 'has no guard' "$ERR"
+# ...and a recipe with NO guard key is now guarded: the same --approved-id goes
+# through the grant check, and a yes given for another run (the mail) spends
+# nothing here — it stops for the owner (73) before a browser opens.
+t  'T35g (precondition) the fixture x.json carries no guard key' 'false' "$(jq -r '.actions.publish|has("guard")' "$FIVEDIVE_BROWSER_ADAPTER_DIR/x.json")"
+t35yes
+t  'T35g (precondition) a live yes for the mail' '0 yes' "$RC $([[ -f "$A35/$YES35.granted" ]] && echo yes || echo no)"
+: > "$PWREC"
+run t35env "$BROWSER" run x publish --body=hi --approved-id="$YES35"
+t  'T35g a recipe with no guard key and --approved-id goes through the grant check (73)' '73 0' "$RC $(jq -rs '[.[]|select(.call=="launch")]|length' "$PWREC")"
+tc 'T35g ...which refuses a yes given for a different run' 'was given for a different run' "$ERR"
+t  'T35g ...and does not spend the mail'"'"'s yes' yes "$([[ -f "$A35/$YES35.granted" ]] && echo yes || echo no)"
+run t35env "$BROWSER" run x publish --body=hi --approved-id=nobody-000000000000
+t  'T35g ...and an id nobody approved stops for the owner too (73)' 73 "$RC"
+tc 'T35g ...saying it has not been given' 'has not been given' "$ERR"
 
 # --- T35h documented where agents and people read it --------------------------------------
 run bash "$BROWSER" --help
