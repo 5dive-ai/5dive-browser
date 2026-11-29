@@ -5238,7 +5238,10 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|access denied|attention required)'
+CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required)'
+# DIVE-9520: "Access Denied" is the site refusing this browser, not a check to
+# clear: the agent tried to tick a box that was not there. It is a stop.
+REFUSED_TITLE_MARKER='access denied'
 
 _pending_dir() { printf '%s\n' "$PROFILE_ROOT/${1:-$(_seat)}/$PENDING_SEAT_SUBDIR"; }
 _adapter_write_dir() {  # <seat> — where approve writes; the first place the probe reads
@@ -5274,6 +5277,11 @@ _challenge_hint() {  # <html> <landed url> [<asked url>] [<ms waited on it>] [<p
   [[ -n "$u" ]] || u="${3:-}"
   [[ -s "$f" ]] || return 0
   title="$(_render_title "$f")"
+  if [[ -n "${REFUSED_TITLE_MARKER:-}" ]] && grep -qiE "$REFUSED_TITLE_MARKER" <<<"$title"; then
+    printf '%s: STOP — the site refused this browser ("%s"). This is not a robot check: there is nothing on it to clear, and a handoff will not help. Do not retry it in a loop; use another source for this page, or try again later.\n' \
+      "$PROG" "$(cut -c1-80 <<<"$title")" >&2
+    return 0
+  fi
   grep -qiE "$CHALLENGE_TITLE_MARKER" <<<"$title" || return 0
   host="${u#*://}"; host="${host%%/*}"; host="${host%%\?*}"; host="${host##*@}"; host="${host%%:*}"; host="${host,,}"
   [[ -n "$host" && "$host" != "$u" ]] || host="<site>"
@@ -11963,6 +11971,8 @@ _connect_caller() {
     [[ "${SUDO_UID:-}" =~ ^[0-9]+$ && "${SUDO_UID}" != 0 ]] || return 1
     getent passwd "$SUDO_UID" | cut -d: -f1
   else
+    # TEST SEAM, honoured only WITHOUT root: a second seat in one harness (DIVE-9520).
+    [[ -n "${FIVEDIVE_BROWSER_CONNECT_CALLER:-}" ]] && { printf '%s\n' "$FIVEDIVE_BROWSER_CONNECT_CALLER"; return 0; }
     id -un
   fi
 }
@@ -12694,6 +12704,51 @@ _connect_challenge_needs_url() {  # <site> -> the refusal for a challenge ask wi
   printf 'nothing was sent: --challenge needs --url=<the page that showed the check>. Without it the owner is sent to %s'"'"'s own start page, which may have no check on it.' "$1"
 }
 
+# >>> DIVE-9520 one ask per site, and every seat that asked is woken
+#
+# Two seats stuck on the same sign-in sent the owner two Connect buttons for one
+# site, and the owner's one Done woke only the seat whose button it was; the
+# other learnt of it on its next check. A login ask for a site already asked of
+# the SAME owner (a live button or an open window, its chat ids all this seat's
+# owners) sends nothing: the seat is put on the site's waiting list. Done on that
+# site, unless the box saw a sign-out, gives every waiting seat the asker's note.
+_connect_wait_dir() { printf '%s/wait/%s' "${CONNECT_DIR:?}" "$1"; }   # <site>, validated
+_connect_pending_login() {  # <caller> <site>  -> CONNECT_PENDING_SEAT; rc 1 when none
+  local f now seat exp m id
+  now=$(date -u +%s); CONNECT_PENDING_SEAT=""
+  [[ -n "$CONNECT_TG_OWNERS" ]] || return 1
+  for f in "$CONNECT_DIR"/*; do
+    [[ -f "$f" && "${f##*/}" =~ ^[0-9a-f]{64}$ ]] || continue
+    [[ "$(_connect_field "$f" site)" == "$2" && "$(_connect_field "$f" kind)" == login ]] || continue
+    case "$(_connect_field "$f" op)" in request|done) ;; *) continue ;; esac
+    seat=$(_connect_field "$f" seat) exp=$(_connect_field "$f" expires_at) m=$(_connect_field "$f" msgs)
+    [[ -n "$seat" && "$seat" != "$1" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) && [[ -n "$m" ]] || continue
+    for id in $m; do [[ " $CONNECT_TG_OWNERS " == *" ${id%%:*} "* ]] || continue 2; done
+    CONNECT_PENDING_SEAT="$seat"; return 0
+  done
+  return 1
+}
+_connect_wait_add() {  # <caller> <site>
+  local d; d=$(_connect_wait_dir "$2")
+  mkdir -p "$d" && chmod 700 "$CONNECT_DIR/wait" "$d" || return 1
+  ( umask 077; printf 'expires_at=%s\n' "$(( $(date -u +%s) + CONNECT_REQ_TTL + CONNECT_DONE_TTL ))" > "$d/$1" )
+}
+_connect_wake_waiters() {  # <site> <asker seat> <status line>
+  local d f seat exp now note
+  d=$(_connect_wait_dir "$1"); [[ -d "$d" ]] || return 0
+  now=$(date -u +%s)
+  note="[browser connect] The owner finished logging in to $1. \`5dive browser status $1\` said: ${3:-nothing}"
+  for f in "$d"/*; do
+    [[ -f "$f" ]] || continue
+    seat="${f##*/}" exp=$(_connect_field "$f" expires_at); rm -f -- "$f"
+    [[ "$seat" != "$2" && "$exp" =~ ^[0-9]+$ ]] && (( exp > now )) || continue
+    printf '%s' "$note" | "$SAVED_CLI" agent send "${seat#agent-}" --message-file=- >/dev/null 2>&1 \
+      || printf 'browser: could not message %s about %s\n' "${seat#agent-}" "$1" >&2
+  done
+  rmdir -- "$d" 2>/dev/null || true
+}
+# <<< DIVE-9520
+
 _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
   local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
@@ -12770,6 +12825,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
 
   if (( app )); then _connect_app_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
   if (( shell )); then _connect_shell_ask "$caller" "$site" "$kind" "$url" "$reason" "$check"; return; fi
+  if [[ "$kind" == login ]] && _connect_pending_login "$caller" "$site" && _connect_wait_add "$caller" "$site"; then
+    printf 'the owner was already asked to connect %s (for %s), so no second message was sent.\n' "$site" "${CONNECT_PENDING_SEAT#agent-}"
+    printf 'You will get a channel message when they finish. Do not poll. Then `5dive browser status %s` has the verdict.\n' "$site"
+    return 0
+  fi
   _connect_send "$caller" "$site" "$kind" "$url" "$reason" "$check" "$CONNECT_TG_OWNERS" \
     || die "$E_UNAVAILABLE" "Telegram did not accept the Connect message, so nobody was asked. Nothing was bound."
   local sent="$CONNECT_SENT" exp="$CONNECT_EXP"
@@ -13699,7 +13759,10 @@ _connect_done() {  # <caller> <code> <sender>
     printf 'site=%s\nstatus_rc=%s\nstatus=%s\n' "$site" "$rc" "$v"
     return 0
   fi
-  _connect_check_login "$site"
+  out=$(_connect_check_login "$site"); printf '%s\n' "$out"
+  # DIVE-9520: every seat waiting on this site, unless the box saw a sign-out.
+  [[ "$(sed -n 's/^signed_out=//p' <<<"$out" | head -1)" == 1 ]] \
+    || _connect_wake_waiters "$site" "$caller" "$(sed -n 's/^status=//p' <<<"$out" | head -1)"
 }
 
 # The person's sign-in, checked the one way a Done checks it (the box seat's
