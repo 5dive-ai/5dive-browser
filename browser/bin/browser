@@ -390,6 +390,14 @@ usage() {
                                       #   --client is the viewer page's size: a phone gets the window
                                       #   narrowed to it for the view (fit=), a desktop nothing
   5dive browser viewer-revoke <site>  # kill the view; the browser stays logged in
+  5dive browser viewer <site> --watch --bind=<session> [--ttl=600] [--seat=<seat>]
+                                      # a WATCH-ONLY link (DIVE-9527): frames, no input. It never
+                                      #   takes the lease, moves a tab or resizes the window, so the
+                                      #   agent driving it carries on. viewer-redeem/-revoke take
+                                      #   --watch too; --seat (root only, with or without --watch)
+                                      #   reaches another seat's browser.
+  5dive browser driver [--json]       # which browser on this box is open and who is using it now
+                                      #   (an agent, a person, or nobody). Read-only.
   5dive browser connect-request <site> [--reason=<why>]
                                       # ask your paired owner, over Telegram, to log in:
                                       # they get a "Connect <site>" button, their tap opens
@@ -6363,6 +6371,7 @@ cmd_serve() {
     # dead -timeout — a link that says yes and shows nothing.
     _viewer_revoke_file "$dir" revoked
     _viewer_stop "$dir"
+    _watch_revoke_file "$dir" revoked; _watch_stop "$dir"
     local f; f="$(_serve_pidfile "$dir")"
     local xpid cpid dpid; xpid=$(_kv "$f" xvfb_pid); cpid=$(_kv "$f" chrome_pid); dpid=$(_kv "$f" daemon_pid)
     # A LOGIN VIEW'S COOKIES ARE ON DISK ONLY AFTER CHROME'S NEXT COMMIT (DIVE-5286).
@@ -6961,11 +6970,13 @@ _viewer_unfit() {
 # A ticket is minted, printed ONCE, and never recoverable. The file holds the
 # HASH; if this box is later read by anyone, there is no viewer URL in it.
 cmd_viewer() {
-  local site="" ttl="$VIEWER_TTL_DEFAULT" bind=""
+  local site="" ttl="$VIEWER_TTL_DEFAULT" bind="" watch=0 wseat=""
   while (($#)); do
     case "$1" in
       --ttl=*)  ttl="${1#*=}" ;;
       --bind=*) bind="${1#*=}" ;;
+      --watch)  watch=1 ;;
+      --seat=*) wseat="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
       *) site="$1" ;;
@@ -6982,6 +6993,8 @@ cmd_viewer() {
   [[ "$ttl" =~ ^[0-9]+$ ]] || die "$E_USAGE" "--ttl is seconds"
   (( ttl >= VIEWER_TTL_MIN )) || die "$E_USAGE" "--ttl below ${VIEWER_TTL_MIN}s is not long enough for a person to log in"
   (( ttl <= VIEWER_TTL_MAX )) || die "$E_USAGE" "--ttl above ${VIEWER_TTL_MAX}s: this is a re-auth window, not a session. The browser persists; the VIEW does not."
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then _watch_mint "$site" "$ttl" "$bind"; return; fi
 
   _open_site "$site" --no-broker viewer "a viewer hands that browser to a PERSON, and the link is minted by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7092,11 +7105,13 @@ cmd_viewer() {
 # The relay calls this before it bridges a websocket; if this exits non-zero the
 # relay must serve nothing.
 cmd_viewer_redeem() {
-  local site="" session="" nonce_from_argv=0 client=""
+  local site="" session="" nonce_from_argv=0 client="" watch=0 wseat=""
   while (($#)); do
     case "$1" in
       --session=*) session="${1#*=}" ;;
       --client=*)  client="${1#*=}" ;;
+      --watch)     watch=1 ;;
+      --seat=*)    wseat="${1#*=}" ;;
       --nonce=-)   : ;;                 # the only accepted form: read from stdin
       --nonce=*)   nonce_from_argv=1 ;;
       -h|--help) usage; return 0 ;;
@@ -7112,6 +7127,8 @@ cmd_viewer_redeem() {
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
   [[ -n "$session" ]] || die "$E_USAGE" "--session=<id> is required: a ticket is bound to the session that asked for it"
   [[ -z "$client" || "$client" =~ ^[0-9]{1,4}x[0-9]{1,4}$ ]] || die "$E_USAGE" "--client=$client: expected <width>x<height> in CSS pixels, e.g. --client=390x700"
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then _watch_redeem "$site" "$session"; return; fi
 
   _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7222,8 +7239,24 @@ _viewer_revoke_file() {
 }
 
 cmd_viewer_revoke() {
-  local site="${1:-}"
-  [[ -n "$site" ]] || die "$E_USAGE" "usage: 5dive browser viewer-revoke <site>"
+  local site="" watch=0 wseat=""
+  while (($#)); do
+    case "$1" in
+      --watch)  watch=1 ;;
+      --seat=*) wseat="${1#*=}" ;;
+      -*) die "$E_USAGE" "unknown flag: $1" ;;
+      *) site="$1" ;;
+    esac; shift
+  done
+  [[ -n "$site" ]] || die "$E_USAGE" "usage: 5dive browser viewer-revoke <site> [--watch]"
+  _watch_seat "$wseat" "$watch"
+  if (( watch )); then
+    _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
+    _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
+    _watch_revoke_file "$_SITE_DIR" revoked; _watch_stop "$_SITE_DIR"
+    printf 'watch view for %s closed. The browser and whoever is using it carry on.\n' "$site"
+    return 0
+  fi
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a usable profile name"
   _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
   local dir="$_SITE_DIR"
@@ -7231,6 +7264,180 @@ cmd_viewer_revoke() {
   _viewer_stop "$dir"
   rm -f "$dir/.5dive-viewer.pw"
   printf 'viewer for %s revoked. The browser keeps running and stays logged in.\n' "$site"
+}
+
+# ============================================== watch, and who is driving (DIVE-9527)
+#
+# WATCHING IS NOT TAKING. The viewer above hands a person the KEYBOARD, so its
+# redeem preempts the lease (DIVE-4588), re-serves a daemon's window plain, moves
+# the site's tab to the front and resizes the window for a phone. Every one of
+# those stops or disturbs an agent mid-task — right for a sign-in, wrong for an
+# owner who only wants to see what their agent is doing (lodar, 11-29: "Watch an
+# agent's browser from its chat, with Take over").
+#
+# So a watch is its own ticket on its own files, and its redeem does none of
+# those four things. x11vnc runs -viewonly: the server drops every key and
+# pointer event a client sends, so a watch page that tried to type could not.
+# It runs on a SECOND x11vnc against the same display, so a watch and a take-over
+# view live side by side and neither revokes the other. Take over is the plain
+# viewer above, unchanged; Done is its viewer-revoke, which ends the person's
+# lease (anchored to that x11vnc) so the agent's next step gets the browser back.
+_watch_ticket()  { echo "$1/.5dive-watch.ticket"; }
+_watch_pidfile() { echo "$1/.5dive-watch"; }
+_watch_pwfile()  { echo "$1/.5dive-watch.pw"; }
+
+# --seat is root's way to another seat's browser (an agent's own public profile
+# lives under that agent's seat, not the box seat), for a watch and for the
+# Take over that follows it. A seat may only name itself.
+_watch_seat() {  # _watch_seat <seat> <watch>
+  [[ -n "$1" ]] || return 0
+  [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "$E_USAGE" "--seat=$1 is not a seat name"
+  if [[ $EUID -ne 0 && "$1" != "$(_seat)" ]]; then
+    die "$E_PERM" "only root may watch another seat's browser"
+  fi
+  export FIVEDIVE_BROWSER_SEAT="$1"
+}
+
+_watch_stop() {
+  local dir="$1" f p; f="$(_watch_pidfile "$dir")"
+  for p in $(_kv "$f" vnc_pid) $(_kv "$f" ws_pid); do kill "$p" 2>/dev/null; done
+  rm -f "$f" "$(_watch_pwfile "$dir")"
+}
+
+_watch_revoke_file() {
+  local dir="$1" newstate="$2" tf; tf="$(_watch_ticket "$dir")"
+  [[ -f "$tf" ]] || return 0
+  ( umask 077; sed "s/^state=.*/state=$newstate/" "$tf" > "$tf.$$" ) && mv -f "$tf.$$" "$tf"
+  chmod 600 "$tf" 2>/dev/null || true
+}
+
+_watch_live() {
+  local p; p=$(_kv "$(_watch_pidfile "$1")" vnc_pid)
+  [[ -n "$p" ]] && kill -0 "$p" 2>/dev/null
+}
+
+_watch_mint() {  # _watch_mint <site> <ttl> <bind>
+  local site="$1" ttl="$2" bind="$3"
+  _open_site "$site" --no-broker viewer "a watch link shows that browser to a person, and it is minted by the seat that owns it."
+  local dir="$_SITE_DIR" disp
+  # NOTHING RUNNING IS AN ANSWER, not a fault: say it plainly and start nothing.
+  # Starting a browser so there is something to watch would be the opposite of
+  # watching.
+  disp=$(_serve_running "$dir") || die "$E_UNAVAILABLE" "nothing to watch: no browser is open for $site right now."
+  _viewer_requires
+  _watch_revoke_file "$dir" replaced
+  _watch_stop "$dir"
+
+  local port vncport nonce hash vncpw pwfile
+  port=$(_free_port 6180) || die "$E_UNAVAILABLE" "no free loopback port for the watch bridge"
+  vncport=$(_free_port 5950) || die "$E_UNAVAILABLE" "no free loopback port for the watch display server"
+  nonce=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  hash=$(printf '%s' "$nonce" | sha256sum | cut -d' ' -f1)
+  vncpw=$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  pwfile="$(_watch_pwfile "$dir")"
+  ( umask 077; printf '%s\n' "$vncpw" > "$pwfile" )
+
+  # Same rules as the take-over viewer (loopback only, one client, -timeout is
+  # the ticket's TTL from one clock origin) plus -viewonly, which is the whole
+  # difference: input from the watcher never reaches the display.
+  local clock0; clock0=$(date -u +%s)
+  _tmp_exec x11vnc -display ":$disp" -localhost -once -viewonly -shared -rfbport "$vncport" \
+         -timeout "$ttl" -passwdfile "$pwfile" >/dev/null 2>&1 &
+  local vncpid=$!
+  _tmp_exec websockify "127.0.0.1:$port" "127.0.0.1:$vncport" >/dev/null 2>&1 &
+  local wspid=$!
+  ( umask 077; printf 'vnc_pid=%s\nws_pid=%s\nport=%s\nvnc_port=%s\n' "$vncpid" "$wspid" "$port" "$vncport" > "$(_watch_pidfile "$dir")" )
+  if ! _wait_listening "$vncport" "$vncpid" || ! _wait_listening "$port" "$wspid"; then
+    _watch_stop "$dir"
+    die "$E_UNAVAILABLE" "the watch view for $site never started listening within ${VIEWER_BRIDGE_WAIT_S}s. No link was issued; the browser and whoever is using it are untouched."
+  fi
+  local expires=$(( clock0 + ttl ))
+  ( umask 077; printf 'hash=%s\nexpires_at=%s\nbind=%s\nstate=open\nminted_at=%s\nport=%s\n' \
+      "$hash" "$expires" "$bind" "$clock0" "$port" > "$(_watch_ticket "$dir")" )
+  chmod 600 "$(_watch_ticket "$dir")"
+  printf '/browser/viewer/watch/%s/%s\n' "$site" "$nonce"
+  printf 'watch-only, one-time, expires %s, bound to session %s.\n' \
+    "$(date -u -d "@$expires" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo "in ${ttl}s")" "$bind" >&2
+}
+
+# The take-over redeem's checks in the same order (single use first, expiry,
+# binding, nonce, credential before consuming) and NONE of its side effects:
+# no lease, no admitted mark, no window fit, no tab brought forward.
+_watch_redeem() {  # _watch_redeem <site> <session>
+  local site="$1" session="$2"
+  _open_site "$site" --no-broker viewer "the viewer is minted and revoked by the seat that owns it."
+  local dir="$_SITE_DIR" tf; tf="$(_watch_ticket "$dir")"
+  [[ -f "$tf" ]] || die "$E_PERM" "no watch ticket for $site"
+  local presented; IFS= read -r presented || true
+  [[ -n "$presented" ]] || die "$E_PERM" "no nonce on stdin"
+  local state hash expires bind port
+  state=$(_kv "$tf" state); hash=$(_kv "$tf" hash)
+  expires=$(_kv "$tf" expires_at); bind=$(_kv "$tf" bind); port=$(_kv "$tf" port)
+  [[ "$state" == open ]] || die "$E_PERM" "that watch link has already been used (state: $state)."
+  (( $(date -u +%s) < expires )) || { _watch_revoke_file "$dir" expired; _watch_stop "$dir"; die "$E_PERM" "that watch link expired."; }
+  [[ "$session" == "$bind" ]] || die "$E_PERM" "that watch link was issued to a different session."
+  local got; got=$(printf '%s' "$presented" | sha256sum | cut -d' ' -f1)
+  [[ "$got" == "$hash" ]] || die "$E_PERM" "that watch link is not valid for $site."
+  local pwfile vncpw=""; pwfile="$(_watch_pwfile "$dir")"
+  [[ -f "$pwfile" ]] || die "$E_UNAVAILABLE" "the watch view for $site is no longer running. The ticket was NOT spent."
+  IFS= read -r vncpw < "$pwfile"
+  [[ -n "$vncpw" ]] || die "$E_UNAVAILABLE" "the watch view for $site has no usable credential. The ticket was NOT spent."
+  _watch_revoke_file "$dir" consumed
+  printf 'target=127.0.0.1:%s\npassword=%s\nmode=watch\n' "$port" "$vncpw"
+}
+
+# WHO IS DRIVING (DIVE-9527). One read over every seat's store (root sees them
+# all; a seat sees its own), so the owner's watch screen can say "olivia is
+# using it" / "nobody is using it" / "no browser is open". The lease is the
+# answer: on_behalf_of is the kernel's attribution (SO_PEERCRED, DIVE-4664), and
+# kind=human is a person at a take-over view. A group's sites share one
+# directory, so each browser is counted once, under the site it is open on.
+# The pick, when there are several: one being driven, else the newest open.
+cmd_driver() {
+  local json=0
+  [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
+  while (($#)); do
+    case "$1" in
+      --json) json=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "$E_USAGE" "usage: 5dive browser driver [--json]" ;;
+    esac; shift
+  done
+  local d real seat site disp m kind who purpose started rows="" seen=" "
+  for d in "$PROFILE_ROOT"/*/*/; do
+    [[ -d "$d" ]] || continue
+    real=$(readlink -f "$d" 2>/dev/null) || continue
+    [[ "$seen" == *" $real "* ]] && continue
+    disp=$(_serve_running "$real" 2>/dev/null) || continue
+    seen+="$real "
+    seat=$(basename "$(dirname "${d%/}")")
+    site=$(_kv "$(_serve_pidfile "$real")" site); [[ -n "$site" ]] || site=$(basename "${d%/}")
+    started=$(_kv "$(_serve_pidfile "$real")" started_at); [[ "$started" =~ ^[0-9]+$ ]] || started=0
+    kind="" who="" purpose=""
+    if _lease_live "$real"; then
+      m="$(_lease_meta "$real")"
+      kind=$(_kv "$m" kind); who=$(_kv "$m" on_behalf_of); purpose=$(_kv "$m" purpose)
+      [[ "$kind" == human ]] && kind=person || kind=agent
+    fi
+    rows+=$(jq -nc --arg site "$site" --arg seat "$seat" --arg kind "$kind" --arg who "$who" \
+      --arg purpose "$purpose" --argjson started "$started" --argjson watching "$(_watch_live "$real" && echo true || echo false)" \
+      '{site:$site, seat:$seat, started_at:$started, watching:$watching,
+        driver:(if $kind == "" then null else {kind:$kind, seat:$who, purpose:$purpose} end)}')$'\n'
+  done
+  local out
+  out=$(printf '%s' "$rows" | jq -sc '
+    (map(select(.driver != null)) | sort_by(-.started_at) | .[0]) as $driven
+    | (sort_by(-.started_at) | .[0]) as $newest
+    | ($driven // $newest) as $pick
+    | if $pick == null then {running:false, site:null, seat:null, driver:null, browsers:[]}
+      else {running:true, site:$pick.site, seat:$pick.seat, driver:$pick.driver, browsers:.} end')
+  if (( json )); then printf '%s\n' "$out"; return 0; fi
+  jq -r '
+    def name: sub("^agent-"; "");
+    if .running | not then "no browser is open on this box"
+    elif .driver == null then "nobody is using the \(.site) browser"
+    elif .driver.kind == "person" then "a person is using the \(.site) browser"
+    else "\(.driver.seat | name) is using the \(.site) browser" end' <<<"$out"
 }
 
 # ======================================================= shot (DIVE-4488)
@@ -15355,6 +15562,7 @@ case "${1:-}" in
   viewer) shift; cmd_viewer "$@" ;;
   viewer-redeem) shift; cmd_viewer_redeem "$@" ;;
   viewer-revoke) shift; cmd_viewer_revoke "$@" ;;
+  driver) shift; cmd_driver "$@" ;;
   connect-request) shift; cmd_connect_request "$@" ;;
   connect-done) shift; cmd_connect_done "$@" ;;
   login-ask) shift; cmd_login_ask "$@" ;;

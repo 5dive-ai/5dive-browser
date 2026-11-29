@@ -129,6 +129,10 @@ jobs:
       # (the real daemon on a several-tab stub; the pre-fix tree is the control).
       - name: viewer site tab harness
         run: bash tests/browser_viewer_front_unit.sh
+      # DIVE-9527: a watch link is view-only and never takes the agent's lease; `driver`
+      # names who is using the browser. The take-over redeem on the same profile is the control.
+      - name: watch and driver harness
+        run: bash tests/browser_watch_unit.sh
       # DIVE-7078: no Telegram on a self-hosted box: the ask waits in the owner's login
       # shell, `asks open` is the tap and `asks done` the Done. A fake relay-seat browser.
       - name: connect-in-the-login-shell harness

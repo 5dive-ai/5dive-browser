@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — watch the box's browser without taking it, and see who is using it (DIVE-9527), 1.102.0
+- `5dive browser viewer <site> --watch --bind=<session>` mints a one-time, watch-only link
+  (`/browser/viewer/watch/<site>/<nonce>`). Its screen server runs view-only, so nothing the watcher
+  does reaches the browser, and redeeming it (`viewer-redeem --watch`) never takes the agent's turn,
+  never brings a tab forward and never resizes the window: the agent driving it carries on.
+- A watch sits beside a take-over view and neither ends the other. Take over is the viewer you
+  already know; Done is its `viewer-revoke`, which hands the browser back. `viewer-revoke --watch`
+  closes only the watch.
+- `5dive browser driver [--json]` says which browser on the box is open and who is using it right
+  now: an agent (by name), a person, or nobody. No browser open is a plain answer, not an error.
+- Root may pass `--seat=<seat>` to `viewer`, `viewer-redeem` and `viewer-revoke` (with or without `--watch`) to reach another seat's browser, e.g. an agent's own public browser.
+
 ### Fixed — paying, a saved password and a sign-in no longer rest on the agent's word (DIVE-9520), 1.101.0
 - An outside review (checked by main at 1.98.1) found that in input mode the owner's "ask before paying" stopped only a
   step the agent itself marked as a payment, and a saved password was typed on whatever page was up, even after a redirect.
