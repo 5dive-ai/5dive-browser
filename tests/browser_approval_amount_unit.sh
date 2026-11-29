@@ -11,7 +11,7 @@
 #   B1-B9  bin/browser act -> the real driver-playwright, through the stub
 #          playwright-core browser_plugin_unit.sh builds (no Chrome, no network):
 #          B1  a Pay now click stops (73) and the ask records $10.00
-#          B2  the owner approves; the grant is bound to step 1, $10.00, shop.test
+#          B2  the owner approves; the grant is bound to step 2 (act <url> puts its goto first), the step the owner is shown, $10.00, shop.test
 #          B3  ADVERSARIAL: the page now says $99.00 -> 73, the click never reaches
 #              the page, the stop says the page changed since the yes, and a NEW
 #              ask is recorded carrying $99.00
@@ -80,12 +80,19 @@ P10='{"amount":"$10.00","payee":"shop.test"}'
 : > "$PWREC"
 run "${E[@]}" PWPAYLOAD="$P10" "$BROWSER" act "https://shop.test/cart" --steps="$PAY"
 t  'B1 a Pay now click stops for the owner (73), nothing clicked' '73 0' "$RC $(clicks)"
+tc 'B1 ...stopping before step 2 (the click after act'"'"'s own goto), as the owner is told' 'STOPPED before step 2 ' "$ERR"
 AID=$(askid)
 t  'B1 ...and the ask records the $10.00 the owner is shown' '$10.00' "$(jq -r '.payload.amount' "$TMP/new/approvals/$AID.json" 2>/dev/null)"
 run "${E[@]}" "$BROWSER" approve "$AID"
 t  'B2 the owner approves' 0 "$RC"
-t  'B2 ...and the grant is bound to step 1, $10.00, shop.test' '1 $10.00 shop.test' \
+# act <url> runs [goto <url>, click]: the owner is shown the click as step 2 of 2,
+# and the grant binds the step the owner was shown, not a count of its own.
+tc 'B2 ...having been shown the click as step 2 of 2' 'step 2 of 2; button "Pay now"' "$OUT"
+t  'B2 ...and the grant is bound to that step 2, $10.00, shop.test' '2 $10.00 shop.test' \
    "$(jq -r '"\(.bind.step) \(.bind.amount) \(.bind.payee)"' "$TMP/new/approvals/$AID.granted" 2>/dev/null)"
+t  'B2 ...the bound step IS the step number the owner read' \
+   "$(sed -n 's/.*(step \([0-9]*\) of .*/\1/p' <<<"$OUT" | head -1)" \
+   "$(jq -r '.bind.step' "$TMP/new/approvals/$AID.granted" 2>/dev/null)"
 : > "$PWREC"
 run "${E[@]}" PWPAYLOAD='{"amount":"$99.00","payee":"shop.test"}' "$BROWSER" act "https://shop.test/cart" --steps="$PAY" --approved="$AID"
 t  'B3 ADVERSARIAL: the total is now $99.00 -> asks again (73), the click never reached the page' '73 0' "$RC $(clicks)"
