@@ -25,6 +25,19 @@ that file stays where it is.
 - Tests: tests/browser_input_gate_unit.sh (+ tests/input_gate_unit.cjs), browser_approval_amount_unit.sh,
   browser_wait_seats_unit.sh, and L17 in browser_input_drive_unit.sh (real Chrome, CI).
 
+### Changed — a second job on the same signed-in site waits its turn instead of failing (DIVE-9513), 1.100.0
+- Box report 1643: an owner's 10-minute read-only watch logged "browser busy, nothing read" whenever an agent's
+  snapshot or act held the same site. Every page verb refused at once unless the caller passed `--wait`.
+- Now `snapshot`, `read`, `links`, `shot`, `tree`, `act`, `run`, `replay`, the input verbs and `clipboard` wait in
+  the existing first-come line, up to 120 s, when no wait is named. A lease lasts one call, so the line moves between
+  an agent's calls. While queued, one stderr line names the holder and the place in line:
+  `waiting for the <site> browser: held by <who> (<purpose>) until <time>, you are next (up to 120s; …)`.
+- `--wait=<seconds>` still sets the wait; `--no-wait` (or `FIVEDIVE_BROWSER_LEASE_WAIT=no`) is the old fail-fast,
+  exit 69. Still busy after the wait: exit 69, saying it waited and who still holds it.
+- Kept fail-fast on purpose: `totp fill` (a code that waits two minutes has expired), `lease --take` (a hold taken by
+  hand says at once that it did not get the browser; it has `--wait`), and render's re-acquire guard.
+- Parallel reads on a copy of the login were not chosen: some sites sign out a login used twice at once.
+
 ### Added — before it stops, the agent checks every sort, filter and answer the job named (DIVE-9506), 1.99.0
 - On the nightly browser bench (2026-11-28), 14 of 20 tasks were lost by the agent, not the site: 9 never applied, or
   never showed, a sort or filter the task named ("cheapest first", "nationwide", "Steam Deck reviews"), and 5 ended
