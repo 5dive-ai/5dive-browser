@@ -258,7 +258,7 @@ JS
   # ---------------------------------------------------------------- M  mutants
   cp -a "$ROOT/browser" "$TMP/mut1"
   sed -i 's/const risk = await point.pointRisk(page, s);/const risk = null;/' "$TMP/mut1/bin/driver-playwright" "$TMP/mut1/bin/session-daemon"
-  arm 'M1 (anchor) mutant applied: no gate on a step by position' 0 "$(cat "$TMP/mut1/bin/driver-playwright" | grep -c 'point.pointRisk')"
+  arm 'M1 (anchor) mutant applied: no gate on a step by position' 0 "$(cat "$TMP/mut1/bin/driver-playwright" | grep -c 'const risk = await point.pointRisk')"
   : > "$HITS"; run live "$TMP/mut1/bin/browser" act "$U" --steps='[{"op":"click_at","x":380,"y":120}]' --out="$TMP/m1"
   arm 'M1 MUTANT (no gate): L2 goes red — the page gets the pay click' '0 pay' "$RC $(hits)"
   cp -a "$ROOT/browser" "$TMP/mut2"
