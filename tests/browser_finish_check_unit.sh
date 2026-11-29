@@ -124,7 +124,7 @@ node -e '
   && ok "F12a hooks.json: Stop runs finish-check" || bad "F12a hooks.json has no Stop finish-check"
 [ -x "$HOOK" ] && ok "F12b hook is executable" || bad "F12b hook not executable"
 v=$(node -p 'require("./browser/.claude-plugin/plugin.json").version')
-grep -q "(DIVE-9506), $v\$" CHANGES.md && ok "F12c CHANGES names $v" || bad "F12c CHANGES does not name $v"
+grep -q "^### .*, ${v//./\\.}\$" CHANGES.md && ok "F12c CHANGES names $v" || bad "F12c CHANGES does not name $v"
 
 # M1 mutant: a hook with no page-verb scope blocks F5 — so F5 tests the scope
 sed 's/if (!verbs) return null;/\/\/ mutant: no scope/' browser/hooks/finish-check.cjs > "$T/mut.cjs"
