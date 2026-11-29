@@ -8,6 +8,25 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — paying, a saved password and a sign-in no longer rest on the agent's word (DIVE-9520), 1.101.0
+- An outside review (checked by main at 1.98.1) found that in input mode the owner's "ask before paying" stopped only a
+  step the agent itself marked as a payment, and a saved password was typed on whatever page was up, even after a redirect.
+- Input mode, with pay on ask: on a page whose title or address reads as a payment page (checkout, payment, billing,
+  top up, add funds…), a click, Enter or Space stops (exit 73), marked or not. The address is read off the address bar
+  before each click. The agent can still fill the form with Tab and typing; the owner presses Pay on the same window.
+- Input mode, saved login: it goes in only right after the click into its field, in the same act, and only when the
+  address read just before that click is on the site the login is bound to and the page has not changed since.
+- An owner's yes to a payment is bound to the amount and payee they were shown; if either reads differently (or not at
+  all) when the button is pressed, nothing is paid and they are asked again.
+- The ask names a button once: a button whose accessible name is its own text read 'button "Pay now | Pay now"'.
+- A saved-login refusal on a page with no host (a local file) names it ("a file on this computer") instead of "()".
+- Normal mode: Space on a focused Pay button, and Enter on a Pay button or Buy link outside a form, are read as the
+  press they are. An adapter recipe is guarded unless its file says `guard: false` (it still cannot run act-only steps). A recipe with no `guard` key follows the owner's policy (paying asks), but a page read just before does not make its post or send ask; a recipe that says `guard: true` still asks in that case.
+- One owner sign-in now serves every seat waiting on that site: a second seat's ask joins the first instead of sending
+  another message, and Done wakes them all. "Access Denied" is a stop (the site refused), not a robot check to retry.
+- Tests: tests/browser_input_gate_unit.sh (+ tests/input_gate_unit.cjs), browser_approval_amount_unit.sh,
+  browser_wait_seats_unit.sh, and L17 in browser_input_drive_unit.sh (real Chrome, CI).
+
 ### Fixed — sign-in groups show again in the app: `group ls` and ten other verbs answer the CLI's forwarded --json (DIVE-9530), 1.100.1
 - `5dive browser group ls --json` printed the human list. The 5dive CLI strips a global `--json` out of argv before it
   runs a plugin verb and passes it on as `FIVEDIVE_JSON_MODE=1`; `group ls` only looked for the literal flag. The API
