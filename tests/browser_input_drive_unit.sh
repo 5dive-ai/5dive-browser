@@ -37,6 +37,8 @@
 #           setting is root's; `auto` is the shipped default again
 #        R12 (DIVE-5733) an input shot honours --wait / --lease-wait for the lease,
 #           and a refusal names the holder as THIS seat when it is its own call
+#        R12n/RC1n (DIVE-9513) shot / snapshot / act / clipboard with NO lease flag
+#           take the default wait (queue, then the screen) instead of dying 64
 #        R13 (DIVE-5733) a shot with no --out from an unwritable cwd lands in the
 #           seat's artifacts; an unwritable --out is refused as a permission problem
 #        R14 (DIVE-5740) an upload{x,y,path} step reaches the daemon only with an
@@ -343,6 +345,32 @@ arm 'R12 snapshot --lease-wait=<s> waits too' '0 yes' "$rc $(yn test -s "$TMP/sn
 wait "$_HOLDER" 2>/dev/null
 arm 'R12 a lease wait that is not seconds is refused (64)' 64 \
   "$("$BROWSER" shot tiktok.com --lease-wait=soon >/dev/null 2>&1; echo $?)"
+
+# R12n (DIVE-9513): an input verb with NO lease flag takes the box default wait.
+# The default left `wait` empty, and the input verbs' own seconds check refused
+# the empty value (64) before the lease was ever asked for: every shot/snapshot/
+# act on an input site died. CI pins FIVEDIVE_BROWSER_LEASE_WAIT=no for the older
+# arms, so these drop it to reach the shipped 120 s default, and set it once to
+# show the box setting still reaches an input verb.
+nolw() { env -u FIVEDIVE_BROWSER_LEASE_WAIT "$BROWSER" "$@"; }
+o=$(nolw shot tiktok.com --out="$TMP/nolw.png" 2>&1); rc=$?
+arm 'R12n shot with no lease flag on a free browser gets the screen (was 64)' '0 yes' "$rc $(yn test -s "$TMP/nolw.png")"
+o=$(nolw snapshot tiktok.com --out="$TMP/nolwsnap" 2>&1); rc=$?
+arm 'R12n snapshot with no lease flag gets the screen too' '0 yes' "$rc $(yn test -s "$TMP/nolwsnap/page.png")"
+o=$(nolw act tiktok.com --steps='[{"op":"press","key":"Enter"}]' --out="$TMP/nolwact" 2>&1); rc=$?
+arm 'R12n act with no lease flag runs (was 64)' 0 "$rc"
+hold_lease 3
+t0=$(date +%s)
+o=$(nolw shot tiktok.com --out="$TMP/nolwq.png" 2>&1); rc=$?
+dt=$(( $(date +%s) - t0 ))
+arm 'R12n shot with no lease flag queues behind a holder and gets the screen once it ends' '0 yes' "$rc $(yn test -s "$TMP/nolwq.png")"
+arm 'R12n ...having waited (>=2s) and said who it waits for' 'yes yes' \
+  "$( (( dt >= 2 )) && echo yes || echo no) $(yn grep -q 'waiting for the tiktok.com browser' <<<"$o")"
+wait "$_HOLDER" 2>/dev/null
+hold_lease 30
+o=$(FIVEDIVE_BROWSER_LEASE_WAIT=no "$BROWSER" shot tiktok.com --out="$TMP/nolwno.png" 2>&1); rc=$?
+arm 'R12n FIVEDIVE_BROWSER_LEASE_WAIT=no keeps an input shot fail-fast (69)' '69 no' "$rc $(yn test -s "$TMP/nolwno.png")"
+kill "$_HOLDER" 2>/dev/null; wait "$_HOLDER" 2>/dev/null
 
 # R13 (DIVE-5733): a shot with no --out from a directory this seat cannot write.
 # It used to fail "Permission denied" and report "answered without an image".
@@ -834,6 +862,11 @@ arm 'RC1 ...the value reaches the CLI on stdin, byte for byte' "$CLIPV" "$(cat "
 arm 'RC1 ...and is never printed: the output names the key and the length, not the value' 'no yes' \
   "$(yn grep -qF "$CLIPV" <<<"$o") $(yn grep -q 'as CJ_API_KEY (29 characters, not shown), and cleared the clipboard' <<<"$o")"
 arm 'RC1 ...and the request held the lease' true "$(jq -r '(.token // "") | length > 0' <<<"$(last clipboard)")"
+# RC1n (DIVE-9513): clipboard with no lease flag and no box setting takes the default.
+printf '%s' "$CLIPV" > "$TMP/fake.clip"; rm -f "$TMP/secret.argv"
+o=$(env -u FIVEDIVE_BROWSER_LEASE_WAIT "$BROWSER" clipboard tiktok.com --to-secret=CJ_API_KEY 2>&1); rc=$?
+arm 'RC1n clipboard with no lease flag saves the key (was 64)' "0 secret write CJ_API_KEY --connector=tools" \
+  "$rc $(cat "$TMP/secret.argv" 2>/dev/null)"
 rm -f "$TMP/secret.argv"
 o=$("$BROWSER" clipboard tiktok.com --to-secret=CJ_API_KEY 2>&1); rc=$?
 arm 'RC2 an empty clipboard saves nothing and says to press the Copy button first' '69 no yes' \
