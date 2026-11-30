@@ -8,13 +8,24 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.102.2
+### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.103.1
 - `snapshot --json` passed the whole page tree to jq as one argument. Linux caps one argument at
   128 KB, so on a big page it printed nothing ("Argument list too long"), and `connect-request
   --challenge` read that as "the page could not open": the owner never got the solve-it button.
   The tree now goes to jq on stdin and the delta by file, so any page size works.
 - The same fix for every other page-sized value handed to jq: `act --json`'s change look, `replay
   --json`'s act result, and a tool's read values, outputs and trial.
+
+### Added — the fetch hint and the finish check on Codex agents (DIVE-9646), 1.103.0
+- A Codex agent whose curl or wget on a web page comes back blocked (403, a robot check, a
+  JavaScript-only page, a timeout) now gets the same one line a Claude agent gets: open it with
+  5dive browser. It reads Codex's shell calls, including "code mode", where every command rides one
+  script.
+- A Codex agent about to end a turn in which it drove a page with 5dive browser is sent back once to
+  check every sort and filter is applied and shown, and to state the answer. It reads the Codex
+  session log for that turn.
+- The manifest names both hooks under `fivedive.codex_hooks`; the 5dive CLI writes them into each
+  Codex agent's settings.
 
 ### Fixed — Watch browser saw no browser open on any box (DIVE-9621), 1.102.1
 - The dashboard asks as the box's own seat through `sudo`, and the browser dropped to that seat before
