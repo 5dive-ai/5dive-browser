@@ -8,6 +8,17 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — the fetch hint and the finish check on Codex agents (DIVE-9646), 1.103.0
+- A Codex agent whose curl or wget on a web page comes back blocked (403, a robot check, a
+  JavaScript-only page, a timeout) now gets the same one line a Claude agent gets: open it with
+  5dive browser. It reads Codex's shell calls, including "code mode", where every command rides one
+  script.
+- A Codex agent about to end a turn in which it drove a page with 5dive browser is sent back once to
+  check every sort and filter is applied and shown, and to state the answer. It reads the Codex
+  session log for that turn.
+- The manifest names both hooks under `fivedive.codex_hooks`; the 5dive CLI writes them into each
+  Codex agent's settings.
+
 ### Fixed — Watch browser saw no browser open on any box (DIVE-9621), 1.102.1
 - The dashboard asks as the box's own seat through `sudo`, and the browser dropped to that seat before
   reading. The store's top folder is root's and not listable by a seat, so `driver` found nothing and

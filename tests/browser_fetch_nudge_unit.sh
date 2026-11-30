@@ -83,6 +83,28 @@ expect "B16 curl -f 503 (server down, not a wall)" none PostToolUseFailure Bash 
   '"Exit code 22\ncurl: (22) The requested URL returned error: 503"'
 expect "B15 URL built from a shell variable" none PostToolUse Bash '{"command":"for h in a b; do curl -si https://$h.example.net/; done"}' '{"stdout":"HTTP/2 403 \n","stderr":""}'
 
+# --- Codex (DIVE-9646): no WebFetch, no PostToolUseFailure, other shell names --
+# Code mode: every command rides one `exec` tool whose input is a JS script, and
+# the result is a list of input_text items (shape read from a live rollout).
+EXEC_CF="$(node -e 'process.stdout.write(JSON.stringify([{type:"input_text",text:"Script completed\nWall time 0.4 seconds\nOutput:\n"},{type:"input_text",text:process.argv[1]}]))' "$CF")"
+expect "X1 Codex exec: curl Cloudflare page" hint PostToolUse exec \
+  '"text(await tools.exec_command({cmd:\"curl -sL https://linux.do/latest | head -c 400\"}))"' "$EXEC_CF"
+expect "X2 Codex exec: curl -f 403 in the output (no failure event)" hint PostToolUse exec \
+  '"text(await tools.exec_command({cmd:\"curl -fsS https://opencorporates.com/companies/gb/1\"}))"' \
+  '"Script completed\nOutput:\nProcess exited with code 22\ncurl: (22) The requested URL returned error: 403"'
+expect "X3 Codex exec: page OK" none PostToolUse exec \
+  '"text(await tools.exec_command({cmd:\"curl -sL https://example.com/\"}))"' '"Script completed\nOutput:\n<title>Example Domain</title>"'
+expect "X4 Codex exec: no curl, wall text in output" none PostToolUse exec \
+  '"text(await tools.exec_command({cmd:\"grep -r Just notes/\"}))"' '"notes/a.md: <title>Just a moment...</title>"'
+expect "X5 Codex shell tool, argv array, curl -I 403" hint PostToolUse shell \
+  '{"command":["bash","-lc","curl -sI https://www.wales247.co.uk/news"]}' '"HTTP/2 403 \nserver: cloudflare\n"'
+expect "X6 Codex exec_command tool (cmd), wget 403" hint PostToolUse exec_command \
+  '{"cmd":"wget -q -O- https://alphasignal.ai/"}' '"Process exited with code 8\nERROR 403: Forbidden."'
+expect "X7 Codex exec: API call with auth header" none PostToolUse exec \
+  "\"text(await tools.exec_command({cmd:\\\"curl -s -H 'Authorization: Bearer x' https://example.com/v1/me -i\\\"}))\"" '"HTTP/2 403 \n"'
+# Control: an unknown tool name with a curl in it stays silent (nothing else is read as a shell).
+expect "X8 unknown tool with curl in its input" none PostToolUse Read '{"file_path":"curl https://x.com"}' '"HTTP/2 403 \n"'
+
 # --- Cheap path: a Bash call without curl/wget never starts node --------------
 FAKE=$(mktemp -d); trap 'rm -rf "$FAKE"' EXIT
 printf '#!/bin/sh\necho started >> "%s/node.log"\nexec %s "$@"\n' "$FAKE" "$(command -v node)" > "$FAKE/node"; chmod +x "$FAKE/node"
@@ -118,6 +140,15 @@ node -e '
     if (!e || e.hooks[0].command !== "${CLAUDE_PLUGIN_ROOT}/hooks/fetch-nudge") process.exit(1);
   }' && ok "H1 hooks.json wires PostToolUse + PostToolUseFailure on WebFetch|Bash" || bad "H1 hooks.json wiring"
 [ -x "$HOOK" ] && ok "H2 hook is executable" || bad "H2 hook not executable"
+# Codex reads the manifest's fivedive.codex_hooks (the 5dive CLI writes them into
+# the seat's config.toml): a path inside the plugin, executable.
+node -e '
+  const m = require("./browser/.claude-plugin/plugin.json");
+  const h = (m.fivedive && m.fivedive.codex_hooks) || [];
+  const want = { PostToolUse: "hooks/fetch-nudge", Stop: "hooks/finish-check" };
+  for (const [ev, cmd] of Object.entries(want)) if (!h.some((x) => x.event === ev && x.command === cmd)) process.exit(1);
+  if (h.some((x) => !/^[A-Za-z0-9._\/-]+$/.test(x.command) || x.command.includes("..") || x.command.startsWith("/"))) process.exit(2);
+  ' && [ -x browser/hooks/finish-check ] && ok "H3 manifest codex_hooks wires PostToolUse fetch-nudge + Stop finish-check" || bad "H3 manifest codex_hooks"
 
 # --- Mutant: a hook that hints on every fetch must go red here ---------------
 MUT=$(mktemp -d); cp -r browser/hooks/. "$MUT/"

@@ -126,6 +126,38 @@ node -e '
 v=$(node -p 'require("./browser/.claude-plugin/plugin.json").version')
 grep -q "^### .*, ${v//./\\.}\$" CHANGES.md && ok "F12c CHANGES names $v" || bad "F12c CHANGES does not name $v"
 
+# --- Codex (DIVE-9646): the transcript is the rollout JSONL ({type, payload}) ---
+# Shapes read from a live Codex 0.153 seat: event_msg task_started opens a turn,
+# response_item message role:user (some injected), and in code mode each command
+# is a custom_tool_call `exec` whose input is a JS script.
+cx_turn()   { node -e 'process.stdout.write(JSON.stringify({type:"event_msg",payload:{type:"task_started",turn_id:"t"}})+"\n")'; }
+cx_prompt() { node -e 'process.stdout.write(JSON.stringify({type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:process.argv[1]}]}})+"\n")' "$1"; }
+cx_exec()   { node -e 'process.stdout.write(JSON.stringify({type:"response_item",payload:{type:"custom_tool_call",name:"exec",status:"completed",input:"text(await tools.exec_command({cmd:"+JSON.stringify(process.argv[1])+"}))"}})+"\n")' "$1"; }
+cx_fcall()  { node -e 'process.stdout.write(JSON.stringify({type:"response_item",payload:{type:"function_call",name:"exec_command",arguments:JSON.stringify({cmd:process.argv[1]})}})+"\n")' "$1"; }
+cx_done()   { node -e 'process.stdout.write(JSON.stringify({type:"event_msg",payload:{type:"task_complete",last_agent_message:"x"}})+"\n")'; }
+{ cx_turn; cx_prompt '# AGENTS.md instructions for /home/agent-x — use 5dive browser snapshot to read pages'
+  cx_prompt '<environment_context><cwd>/x</cwd></environment_context>'; cx_prompt "$JOB"
+  cx_exec "5dive browser snapshot https://www.adoptapet.com/ --interactive"; cx_exec "5dive browser act --steps='[]'"; } > "$T/x1.jsonl"
+expect "X1 Codex turn with page verbs (code mode)" block "$T/x1.jsonl"
+case $LAST in *"The job was: \"$JOB\""*) ok "X1b quotes the Codex job, not the injected AGENTS.md or environment" ;; *) bad "X1b wrong job: ${LAST:0:300}" ;; esac
+{ cat "$T/x1.jsonl"; cx_done; cx_turn; cx_prompt "thanks, now summarise the README"; cx_exec "cat README.md"; } > "$T/x2.jsonl"
+expect "X2 Codex: browser only in an earlier turn" none "$T/x2.jsonl"
+{ cat "$T/x2.jsonl"; cx_done; cx_turn; cx_prompt "Open https://news.ycombinator.com and tell me the top story."
+  cx_fcall "5dive browser read https://news.ycombinator.com/newest"; } > "$T/x3.jsonl"
+expect "X3 Codex function_call shell with a page verb" block "$T/x3.jsonl"
+case $LAST in *'tell me the top story.'*) ok "X3b quotes this turn's Codex job" ;; *) bad "X3b wrong job: ${LAST:0:200}" ;; esac
+{ cx_turn; cx_prompt "is github connected?"; cx_exec "5dive browser status github.com"; } > "$T/x4.jsonl"
+expect "X4 Codex status only" none "$T/x4.jsonl"
+expect "X5 Codex second stop" none "$T/x1.jsonl" 1
+node -e '
+  const h = (require("./browser/.claude-plugin/plugin.json").fivedive || {}).codex_hooks || [];
+  if (!h.some((x) => x.event === "Stop" && x.command === "hooks/finish-check")) process.exit(1);' \
+  && ok "X6 manifest codex_hooks runs finish-check on Codex Stop" || bad "X6 manifest has no Codex Stop finish-check"
+# M3 mutant: without the Codex reader the X1 turn is silent — so X1 tests the port
+sed 's/if (isCodex(e)) { if (codexStep(e, cx))/if (false) { if (codexStep(e, cx))/' browser/hooks/finish-check.cjs > "$T/mut3.cjs"
+out=$(stopin "$T/x1.jsonl" | node "$T/mut3.cjs")
+[ -z "$out" ] && grep -q 'if (false) { if (codexStep' "$T/mut3.cjs" && ok "M3 the no-Codex mutant is silent on X1 (X1 is live)" || bad "M3 mutant still blocks or sed missed"
+
 # M1 mutant: a hook with no page-verb scope blocks F5 — so F5 tests the scope
 sed 's/if (!verbs) return null;/\/\/ mutant: no scope/' browser/hooks/finish-check.cjs > "$T/mut.cjs"
 out=$(stopin "$T/f5.jsonl" | node "$T/mut.cjs")
