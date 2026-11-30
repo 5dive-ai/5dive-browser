@@ -8,6 +8,14 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.102.2
+- `snapshot --json` passed the whole page tree to jq as one argument. Linux caps one argument at
+  128 KB, so on a big page it printed nothing ("Argument list too long"), and `connect-request
+  --challenge` read that as "the page could not open": the owner never got the solve-it button.
+  The tree now goes to jq on stdin and the delta by file, so any page size works.
+- The same fix for every other page-sized value handed to jq: `act --json`'s change look, `replay
+  --json`'s act result, and a tool's read values, outputs and trial.
+
 ### Fixed — Watch browser saw no browser open on any box (DIVE-9621), 1.102.1
 - The dashboard asks as the box's own seat through `sudo`, and the browser dropped to that seat before
   reading. The store's top folder is root's and not listable by a seat, so `driver` found nothing and
