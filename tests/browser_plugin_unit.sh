@@ -483,6 +483,31 @@ t  'T2c22 MUTANT dropping the serve-only guard breaks T2c13' 'claude' \
    "$(mutdt 's|if \[\[ "${1:-}" == serve \]\]; then|if true; then|' \
             'if [[ "${1:-}" == serve ]]; then' agent-yak shot boxsite https://x.test/)"
 
+# DIVE-9621 — the dashboard's Watch browser (shelld: sudo, SUDO_USER = the box
+# seat) answered running:false with a browser open. `driver` dropped to the box
+# seat, which cannot list the root:root 0711 store, and `--seat=<agent>` dropped
+# to the box seat too, which _watch_seat refuses. The fix is in this function,
+# so these arms grade it at any uid; the controls pin that no OTHER caller and
+# no OTHER verb gains anything.
+t  'T2c23 driver asked by the box seat stays root (reads every seat store)' \
+   'root' "$(dt claude driver --json)"
+t  'T2c24 viewer --seat=<agent> asked by the box seat becomes that agent' \
+   'agent-maya agent-maya agent-maya' \
+   "$(echo "$(dt claude viewer _public --watch --bind=b --seat=agent-maya) $(dt claude viewer-redeem _public --watch --nonce=- --session=b --seat=agent-maya) $(dt claude viewer-revoke _public --watch --seat=agent-maya)")"
+t  'T2c25 CONTROL any other seat asking driver still drops to itself' \
+   'agent-yak' "$(dt agent-yak driver --json)"
+t  'T2c26 CONTROL any other seat naming --seat still drops to itself' \
+   'agent-yak' "$(dt agent-yak viewer _public --watch --bind=b --seat=agent-maya)"
+t  'T2c27 CONTROL --seat=root never makes root stay root' \
+   'claude' "$(dt claude viewer _public --watch --bind=b --seat=root)"
+t  'T2c28 CONTROL --seat on a verb that is not a viewer verb is not honoured' \
+   'claude' "$(dt claude shot _public https://x.test/ --seat=agent-maya)"
+t  'T2c29 CONTROL a viewer with no --seat is still the box seat' \
+   'claude' "$(dt claude viewer linux.do --watch --bind=b)"
+t  'T2c30 MUTANT dropping the box-seat guard breaks T2c25' 'root' \
+   "$(mutdt 's|if \[\[ "$caller" == "$BOX_SEAT" \]\]; then|if true; then|' \
+            'if [[ "$caller" == "$BOX_SEAT" ]]; then' agent-yak driver --json)"
+
 # DIVE-4519 iteration 2 — setup owns the schedule, and these arms DRIVE setup.
 #
 # WHY THE GREPS THEY REPLACE GRADED NOTHING. The first cut of T2c8 matched three

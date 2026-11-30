@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — Watch browser saw no browser open on any box (DIVE-9621), 1.102.1
+- The dashboard asks as the box's own seat through `sudo`, and the browser dropped to that seat before
+  reading. The store's top folder is root's and not listable by a seat, so `driver` found nothing and
+  every Watch browser answered "no browser open". Asked by the box seat, `driver` now reads as root.
+- `viewer`, `viewer-redeem` and `viewer-revoke` with `--seat=<seat>`, asked by the box seat, now run as
+  that seat, so the watch link for an agent's own browser opens instead of "only root may watch".
+  Any other seat asking still runs as itself.
+- A seat running `driver` itself now sees its own open browser (it saw none before).
+
 ### Added — watch the box's browser without taking it, and see who is using it (DIVE-9527), 1.102.0
 - `5dive browser viewer <site> --watch --bind=<session>` mints a one-time, watch-only link
   (`/browser/viewer/watch/<site>/<nonce>`). Its screen server runs view-only, so nothing the watcher

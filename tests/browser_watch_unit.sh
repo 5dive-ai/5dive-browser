@@ -147,6 +147,20 @@ arm 'W8 a person at a take-over view: driver kind person' person \
   "$("$BROWSER" driver --json 2>/dev/null | jq -r .driver.kind)"
 unlease
 
+# ------------------------------------------------------------ W12 (DIVE-9621)
+# On a box the store's root is root:root 0711: a seat may pass through it but
+# not list it. The harness made it 0711 OWNED BY the runner, so the owner could
+# list it and `driver` looked right here while it saw nothing on every box. 0311
+# is the same shape from the runner's side: no read, but through.
+if [[ $EUID -ne 0 ]]; then
+  chmod 311 "$P"
+  arm 'W12 store root not listable: a seat still sees its own open browser' "true example.com" \
+    "$("$BROWSER" driver --json 2>/dev/null | jq -r '[.running, .site] | join(" ")')"
+  chmod 711 "$P"
+else
+  echo "SKIP: W12 — root lists any directory"
+fi
+
 # ------------------------------------------------------------ W10
 wp=$(sed -n 's/^vnc_pid=//p' "$D/.5dive-watch")
 o=$("$BROWSER" viewer-revoke example.com --watch 2>&1); rc=$?

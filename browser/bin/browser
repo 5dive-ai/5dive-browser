@@ -1179,6 +1179,28 @@ EOF
 _root_drop_target() {  # _root_drop_target <calling-seat> <argv...> -> the seat to become
   local caller="$1"; shift
   local site="" stop=0 a
+  # DIVE-9621: the dashboard's watch calls (shelld, SUDO_USER = the box seat).
+  # `driver` reads EVERY seat's store, and the store's root is root:root 0711, so
+  # only root can list it: dropped to the box seat, it saw no browser at all and
+  # every Watch browser answered running:false. "root" here means: do not drop.
+  # `--seat=<s>` on a viewer verb reaches that seat's browser, and its profile is
+  # 0700 that seat's, so root becomes THAT seat (as the box seat, _watch_seat
+  # refused it: "only root may watch another seat's browser"). Both are the box
+  # seat's only: any other sudo caller keeps dropping to itself, as before.
+  if [[ "$caller" == "$BOX_SEAT" ]]; then
+    case "${1:-}" in
+      driver) printf 'root\n'; return 0 ;;
+      viewer|viewer-redeem|viewer-revoke)
+        for a in "${@:2}"; do
+          case "$a" in
+            --seat=*) a="${a#--seat=}"
+              if [[ "$a" =~ ^[a-z_][a-z0-9_-]{0,31}$ && "$a" != root ]]; then
+                printf '%s\n' "$a"; return 0
+              fi ;;
+          esac
+        done ;;
+    esac
+  fi
   if [[ "${1:-}" == serve ]]; then
     for a in "${@:2}"; do
       case "$a" in
@@ -7404,7 +7426,14 @@ cmd_driver() {
     esac; shift
   done
   local d real seat site disp m kind who purpose started rows="" seen=" "
-  for d in "$PROFILE_ROOT"/*/*/; do
+  # The store's root is root:root 0711 on a box: root lists every seat, a seat
+  # cannot list it at all, so a bare */*/ glob matched NOTHING for a seat and it
+  # was told "no browser is open" beside its own (DIVE-9621). A seat reads its
+  # own directory by name, which the 0711 lets it reach.
+  local -a dirs
+  if [[ -r "$PROFILE_ROOT" ]]; then dirs=("$PROFILE_ROOT"/*/*/)
+  else dirs=("$PROFILE_ROOT/$(_seat)"/*/); fi
+  for d in "${dirs[@]}"; do
     [[ -d "$d" ]] || continue
     real=$(readlink -f "$d" 2>/dev/null) || continue
     [[ "$seen" == *" $real "* ]] && continue
@@ -14429,6 +14458,7 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
   if [[ "$_v1" == act ]]; then
     for _a in "$@"; do case "$_a" in --steps=*'"saved"'*|--steps-file=*) _v1=act-saved ;; esac; done
   fi
+  _drop=""
   case "$_v1" in
     # `adblock` joins `setup` here: it writes the MACHINE-WIDE chrome policy
     # file, which is root's. Dropping to the seat would turn it into a refusal.
@@ -14440,6 +14470,11 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     *)
       # DIVE-4813: usually the caller, and for a brokered `serve` the owner.
       _drop="$(_root_drop_target "${SUDO_USER}" "$@")"
+      # DIVE-9621: `driver` asked by the box seat reads every store, as root.
+      [[ "$_drop" == root ]] && _drop=""
+    ;;
+  esac
+  if [[ -n "${_drop:-}" ]]; then
       id -u "$_drop" >/dev/null 2>&1 || die "$E_PERM" "SUDO_USER=$_drop is not a user on this box — refusing to operate a profile store as root"
       if [[ "$_drop" != "${SUDO_USER}" ]]; then
         # The audit row must name who ASKED, and the caller must not be able to
@@ -14448,8 +14483,7 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
         unset FIVEDIVE_BROWSER_SEAT
       fi
       exec runuser -u "$_drop" -- "$0" "$@"
-      ;;
-  esac
+  fi
 fi
 # <<< DIVE-4348
 
