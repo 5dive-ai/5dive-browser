@@ -26,7 +26,7 @@ site is in input mode: `read`, `tree` or `run` refused "INPUT mode" means use th
    `paste{value}` or `paste{path}` (puts text in whole, through the clipboard: use it for code,
    a long text or anything with quotes, because a code editor changes text typed key by key),
    `scroll{dy}` (wheel notches, + is down), `goto{url}` (typed into the address bar),
-   `wait{ms}`, `upload{x,y,path}` (clicks the upload control at x,y, types the file's absolute
+   `wait{ms}` (at most 30000 ms; for a longer settle add a second `wait`), `upload{x,y,path}` (clicks the upload control at x,y, types the file's absolute
    path into the browser's file chooser and checks it closed; if the chooser will not take it,
    the file is dropped on x,y instead), `drop{x,y,path}` (drags the file onto x,y: a drop area
    or the upload control, no chooser). Then read the `page.png` it wrote before the next act. A click that opens a new
