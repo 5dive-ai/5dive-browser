@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a hung box browser is restarted by the agent, not a dead end (DIVE-9700), 1.103.2
+- Box report 1790: the box browser's session process was alive but no longer answered. Every agent
+  using the box login exited 69 "no browser answers on its socket", because the on-demand start
+  answered "already serving" and the advice named only that same command.
+- The on-demand start now pings the session itself; when it is up but does not answer, it restarts
+  the browser for the agent, which says "was up but not answering; restarted it". Never while a
+  person is in its viewer, never under another seat's held call (that refusal says "in use").
+- When it still cannot, the advice names `5dive browser serve <site> --restart`.
+
 ### Added — the fetch hint and the finish check on Codex agents (DIVE-9646), 1.103.0
 - A Codex agent whose curl or wget on a web page comes back blocked (403, a robot check, a
   JavaScript-only page, a timeout) now gets the same one line a Claude agent gets: open it with
