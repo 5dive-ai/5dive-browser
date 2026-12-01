@@ -244,6 +244,10 @@ jobs:
       # aside, and a brokered caller restarts it instead of reading a false busy/free.
       - name: daemon updated-away harness
         run: bash tests/browser_daemon_updated_away_unit.sh
+      # DIVE-9700 (report 1790): a session daemon that is up but does not answer is
+      # restarted by the agent's on-demand start, never under a viewer or a held call.
+      - name: hung daemon restart harness
+        run: bash tests/browser_hung_daemon_restart_unit.sh
       - name: input paste harness
         run: bash tests/browser_input_paste_unit.sh
       - name: keep the input harness screens of a failed run
