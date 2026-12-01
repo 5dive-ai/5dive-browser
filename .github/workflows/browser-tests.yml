@@ -30,6 +30,11 @@ jobs:
       # bin/browser; no Chrome, no daemon.
       - name: browser lease wait harness
         run: bash tests/browser_lease_wait_unit.sh
+      # DIVE-9666 (box report 1754): `snapshot --json` on a page tree or a delta over 128 KB
+      # prints one JSON object instead of dying on jq's "Argument list too long". The real
+      # bin/browser on a fake executor; no Chrome. Two mutants put each back on argv.
+      - name: snapshot argv harness
+        run: bash tests/browser_snapshot_argv_unit.sh
       # Plain bash, no bun deps, no Chrome: the suite drives the real bin/browser
       # as a subprocess with a FAKE google-chrome first on PATH. It grades the
       # shipped script, the manifest and this repo's marketplace entry.
