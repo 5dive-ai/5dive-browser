@@ -59,6 +59,9 @@ unset XDG_CONFIG_HOME
 PROG="5dive browser"
 STATE_DIR="${STATE_DIR:-/var/lib/5dive}"
 PROFILE_ROOT="${FIVEDIVE_BROWSER_PROFILE_ROOT:-$STATE_DIR/browser-profiles}"
+# How many days a read's files are kept before the next read deletes them
+# (DIVE-9706). 0 keeps them forever.
+READ_ARTIFACT_DAYS="${FIVEDIVE_BROWSER_ARTIFACT_DAYS:-7}"
 SETUP_CMD="sudo 5dive browser setup"
 
 # ---------------------------------------------------------- the BOX store (DIVE-4664)
@@ -7987,12 +7990,38 @@ _shot_default_out() {  # _shot_default_out <site> <stamp>
     chmod 00700 "$base"
   fi
   (umask 077; mkdir -p -- "$base/shots") || die "$E_UNAVAILABLE" "$PWD is not writable and neither is $base/shots — pass --out=<a png path you can write>"
+  _prune_read_artifacts "$base"
   printf '%s: %s is not writable by %s; the screenshot goes to %s/shots\n' "$PROG" "$PWD" "$(_seat)" "$base" >&2
   printf '%s/shots/%s-%s.png\n' "$base" "$1" "$2"
 }
 _shot_out_writable() {  # _shot_out_writable <png-path>
   local d; d="$(dirname "$1")"
   [[ -w "$d" ]] || die "$E_USAGE" "cannot write into $d (permission denied for $(_seat)), so no screenshot can be saved there. Pass --out=<a png path you can write>."
+}
+
+# READ FILES ARE DELETED AFTER READ_ARTIFACT_DAYS (DIVE-9706). Every read,
+# snapshot and default screenshot leaves files under the seat's .read-artifacts,
+# and nothing deleted them: a customer box reached 99% disk with 3.9 GB of them,
+# 2.8 GB older than a week. Each new artifact directory prunes on the way in.
+# Kept: the directory just made, anything under a dot name (.delta baselines),
+# and any entry holding downloads/ (a file the agent asked for). Links are never
+# followed or deleted through, and nothing outside <base> is touched.
+_prune_read_artifacts() {  # _prune_read_artifacts <base> [<keep-dir>]
+  local base="$1" keep="${2:-}" days="$READ_ARTIFACT_DAYS" e
+  [[ "$days" =~ ^[0-9]+$ ]] && (( days > 0 )) || return 0
+  [[ -d "$base" && ! -L "$base" ]] || return 0
+  local mins=$(( days * 1440 ))
+  while IFS= read -r -d '' e; do
+    [[ -n "$keep" && "$e" == "$keep" ]] && continue
+    [[ -L "$e" || -e "$e/downloads" || -L "$e/downloads" ]] && continue
+    rm -rf --one-file-system -- "$e" 2>/dev/null || true
+  done < <(find "$base" -mindepth 1 -maxdepth 1 -type d ! -name '.*' ! -name shots \
+             -mmin +"$mins" -print0 2>/dev/null)
+  if [[ -d "$base/shots" && ! -L "$base/shots" ]]; then
+    find "$base/shots" -mindepth 1 -maxdepth 1 -type f -name '*.png' -mmin +"$mins" \
+      -delete 2>/dev/null || true
+  fi
+  return 0
 }
 
 _read_output_dir() { # _read_output_dir <site> <explicit-or-empty> <profile-dir>
@@ -8012,6 +8041,7 @@ _read_output_dir() { # _read_output_dir <site> <explicit-or-empty> <profile-dir>
     _audit "$base" 700
     out="$(mktemp -d "$base/${site}.XXXXXXXX")" || die "$E_UNAVAILABLE" "cannot create a private artifact directory under $base"
     made=1
+    _prune_read_artifacts "$base" "$out"
   fi
 
   # `--out` is evidence, never browser state. Resolve symlinks before comparing:
