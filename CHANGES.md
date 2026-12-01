@@ -8,6 +8,14 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a read's files are deleted after 7 days (DIVE-9706), 1.103.3
+- Every read, snapshot and screenshot left its files in the agent's own folder and nothing ever
+  deleted them: one customer box filled its disk with 3.9 GB of them. Each new read now deletes
+  that agent's read files older than 7 days.
+- Kept: files the agent downloaded, the saved baselines a routine compares against, and anything
+  newer than 7 days. Links are never followed, so nothing outside that folder is touched.
+- `FIVEDIVE_BROWSER_ARTIFACT_DAYS` changes the 7; 0 keeps everything.
+
 ### Added — the fetch hint and the finish check on Codex agents (DIVE-9646), 1.103.0
 - A Codex agent whose curl or wget on a web page comes back blocked (403, a robot check, a
   JavaScript-only page, a timeout) now gets the same one line a Claude agent gets: open it with
