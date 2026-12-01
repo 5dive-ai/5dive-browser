@@ -8,13 +8,30 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.103.1
+### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.103.4
 - `snapshot --json` passed the whole page tree to jq as one argument. Linux caps one argument at
   128 KB, so on a big page it printed nothing ("Argument list too long"), and `connect-request
   --challenge` read that as "the page could not open": the owner never got the solve-it button.
   The tree now goes to jq on stdin and the delta by file, so any page size works.
 - The same fix for every other page-sized value handed to jq: `act --json`'s change look, `replay
   --json`'s act result, and a tool's read values, outputs and trial.
+
+### Fixed — a read's files are deleted after 7 days (DIVE-9706), 1.103.3
+- Every read, snapshot and screenshot left its files in the agent's own folder and nothing ever
+  deleted them: one customer box filled its disk with 3.9 GB of them. Each new read now deletes
+  that agent's read files older than 7 days.
+- Kept: files the agent downloaded, the saved baselines a routine compares against, and anything
+  newer than 7 days. Links are never followed, so nothing outside that folder is touched.
+- `FIVEDIVE_BROWSER_ARTIFACT_DAYS` changes the 7; 0 keeps everything.
+
+### Fixed — a hung box browser is restarted by the agent, not a dead end (DIVE-9700), 1.103.2
+- Box report 1790: the box browser's session process was alive but no longer answered. Every agent
+  using the box login exited 69 "no browser answers on its socket", because the on-demand start
+  answered "already serving" and the advice named only that same command.
+- The on-demand start now pings the session itself; when it is up but does not answer, it restarts
+  the browser for the agent, which says "was up but not answering; restarted it". Never while a
+  person is in its viewer, never under another seat's held call (that refusal says "in use").
+- When it still cannot, the advice names `5dive browser serve <site> --restart`.
 
 ### Added — the fetch hint and the finish check on Codex agents (DIVE-9646), 1.103.0
 - A Codex agent whose curl or wget on a web page comes back blocked (403, a robot check, a
