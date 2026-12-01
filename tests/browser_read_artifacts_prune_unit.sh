@@ -62,29 +62,29 @@ setup() {
   rm -rf "$SEAT_DIR" "$OUTSIDE"; mkdir -p "$BASE/.delta/example.com" "$BASE/shots" "$PROFILE" "$OUTSIDE/victim"
   chmod 700 "$BASE"
   echo keep > "$OUTSIDE/precious.txt"; echo keep > "$OUTSIDE/victim/inner.txt"
-  mkdir -p "$BASE/mail.yandex.ru.AAAAAAAA" && echo x > "$BASE/mail.yandex.ru.AAAAAAAA/page.md"
-  mkdir -p "$BASE/instagram.com.BBBBBBBB" && echo x > "$BASE/instagram.com.BBBBBBBB/page.md"
-  mkdir -p "$BASE/web.telegram.org.CCCCCCCC/downloads" && echo f > "$BASE/web.telegram.org.CCCCCCCC/downloads/invoice.pdf"
+  mkdir -p "$BASE/old.example.com.AAAAAAAA" && echo x > "$BASE/old.example.com.AAAAAAAA/page.md"
+  mkdir -p "$BASE/young.example.org.BBBBBBBB" && echo x > "$BASE/young.example.org.BBBBBBBB/page.md"
+  mkdir -p "$BASE/files.example.net.CCCCCCCC/downloads" && echo f > "$BASE/files.example.net.CCCCCCCC/downloads/invoice.pdf"
   mkdir -p "$BASE/linkdl.DDDDDDDD" && ln -s "$OUTSIDE" "$BASE/linkdl.DDDDDDDD/downloads"
   mkdir -p "$BASE/esc.EEEEEEEE" && ln -s "$OUTSIDE/precious.txt" "$BASE/esc.EEEEEEEE/p" && ln -s "$OUTSIDE/victim" "$BASE/esc.EEEEEEEE/d"
   ln -s "$OUTSIDE/victim" "$BASE/toplink.FFFFFFFF"
   echo baseline > "$BASE/.delta/example.com/last.json"
   echo png > "$BASE/shots/old.com-1.png"; echo png > "$BASE/shots/new.com-2.png"
   # age everything old except the young read and the fresh shot
-  old "$BASE/mail.yandex.ru.AAAAAAAA/page.md" "$BASE/mail.yandex.ru.AAAAAAAA" \
-      "$BASE/web.telegram.org.CCCCCCCC/downloads/invoice.pdf" "$BASE/web.telegram.org.CCCCCCCC/downloads" "$BASE/web.telegram.org.CCCCCCCC" \
+  old "$BASE/old.example.com.AAAAAAAA/page.md" "$BASE/old.example.com.AAAAAAAA" \
+      "$BASE/files.example.net.CCCCCCCC/downloads/invoice.pdf" "$BASE/files.example.net.CCCCCCCC/downloads" "$BASE/files.example.net.CCCCCCCC" \
       "$BASE/linkdl.DDDDDDDD/downloads" "$BASE/linkdl.DDDDDDDD" \
       "$BASE/esc.EEEEEEEE/p" "$BASE/esc.EEEEEEEE/d" "$BASE/esc.EEEEEEEE" "$BASE/toplink.FFFFFFFF" \
       "$BASE/.delta/example.com/last.json" "$BASE/.delta/example.com" "$BASE/.delta" "$BASE/shots/old.com-1.png"
-  touch -d '2 days ago' "$BASE/instagram.com.BBBBBBBB"
+  touch -d '2 days ago' "$BASE/young.example.org.BBBBBBBB"
 }
 
 # --- a read ---------------------------------------------------------------------
 setup
 NEW="$(bash -c '. "$1"; _read_output_dir example.com "" "$2"' _ "$LIB" "$PROFILE" 2>"$TMP/err")"
-arm 'A1  old read entry deleted'                       no  "$(ex "$BASE/mail.yandex.ru.AAAAAAAA")"
-arm 'A2  young read entry stays'                       yes "$(ex "$BASE/instagram.com.BBBBBBBB/page.md")"
-arm 'A3  old entry with downloads/ stays'              yes "$(ex "$BASE/web.telegram.org.CCCCCCCC/downloads/invoice.pdf")"
+arm 'A1  old read entry deleted'                       no  "$(ex "$BASE/old.example.com.AAAAAAAA")"
+arm 'A2  young read entry stays'                       yes "$(ex "$BASE/young.example.org.BBBBBBBB/page.md")"
+arm 'A3  old entry with downloads/ stays'              yes "$(ex "$BASE/files.example.net.CCCCCCCC/downloads/invoice.pdf")"
 arm 'A4  .delta stays'                                 yes "$(ex "$BASE/.delta/example.com/last.json")"
 arm 'A5  new dir returned and exists'                  yes "$([[ "$NEW" == "$BASE"/example.com.* && -d "$NEW" ]] && echo yes || echo no)"
 arm 'A6a old top-level link not deleted'               yes "$(ex "$BASE/toplink.FFFFFFFF")"
@@ -107,7 +107,7 @@ chmod 755 "$TMP/ro"
 # --- the knob: 0 keeps everything ------------------------------------------------
 setup
 FIVEDIVE_BROWSER_ARTIFACT_DAYS=0 bash -c '. "$1"; _read_output_dir example.com "" "$2"' _ "$LIB" "$PROFILE" >/dev/null 2>&1
-arm 'A9  days=0 keeps the old entry'                   yes "$(ex "$BASE/mail.yandex.ru.AAAAAAAA/page.md")"
+arm 'A9  days=0 keeps the old entry'                   yes "$(ex "$BASE/old.example.com.AAAAAAAA/page.md")"
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))
