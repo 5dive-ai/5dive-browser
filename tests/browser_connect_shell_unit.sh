@@ -59,6 +59,12 @@ exit 0
 SH
 cat >"$TMP/fake-5dive" <<'SH'
 #!/usr/bin/env bash
+# DIVE-9792: root reads the Vault before a login ask; answer it empty, apart from SENT_LOG.
+if [[ "$*" == "--json secret saved ls" ]]; then
+  printf '%s\n' "$*" >>"$SENT_LOG.ls"
+  echo '{"ok":true,"data":{"names":[],"items":[]}}'
+  exit 0
+fi
 { printf 'ARGS %s\n' "$*"; cat; printf '\n'; } >>"$SENT_LOG"
 SH
 # what makes the box seat's store (DIVE-7156): `setup` run as that seat
