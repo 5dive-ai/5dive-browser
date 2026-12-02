@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — the owner is no longer asked to sign in when the Vault already has the login (DIVE-9792), 1.103.5
+- `connect-request` and `login-ask` paged the owner with a Connect button even when the Vault
+  held a working login for the site (box report 1960). Root now reads the Vault first: a login
+  item bound to the site (the most recently used), or an unbound one named for it, means nothing
+  is sent, exit 69, and the agent is told the item and the `act` to sign in with it.
+- `--saved-failed` on either verb asks anyway, for when that sign-in is refused. A robot check
+  (`--challenge`) and a handoff are not logins and are sent as before. A Vault that cannot be
+  read is treated as empty, so the owner is asked as before.
+
 ### Fixed — asking the owner to solve a robot check failed on large pages (DIVE-9666), 1.103.4
 - `snapshot --json` passed the whole page tree to jq as one argument. Linux caps one argument at
   128 KB, so on a big page it printed nothing ("Argument list too long"), and `connect-request

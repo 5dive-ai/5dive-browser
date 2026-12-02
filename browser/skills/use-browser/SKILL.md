@@ -162,6 +162,9 @@ back on (`5dive browser gate` lists them), the verb stops (75) and says so: ask 
 
 - A password the owner did not save, or a certificate warning: stop. Never type a password
   from anywhere but the Vault. A page that must be the owner's account: the `connect-site` skill.
+- A sign-in form: look in the Vault before you ask the owner. `login-ask` and `connect-request`
+  check it first: if a login is saved for the site they send nothing (exit 69) and name it, so
+  sign in with that item. Ask anyway (`--saved-failed`) only after that sign-in is refused.
 - A sign-in form with no saved login: never ask for a password in chat. Run
   `5dive browser login-ask <site>`; on your next turn fill `"saved":"<name>.login"` / `.password` / `.2fa`
   (input mode: click the field, then `{"op":"type","saved":"<name>.password"}`).

@@ -401,7 +401,11 @@ usage() {
                                       #   reaches another seat's browser.
   5dive browser driver [--json]       # which browser on this box is open and who is using it now
                                       #   (an agent, a person, or nobody). Read-only.
-  5dive browser connect-request <site> [--reason=<why>]
+  5dive browser connect-request <site> [--reason=<why>] [--saved-failed]
+                                      # a login your owner's Vault already holds for the
+                                      # site is not asked for: nothing is sent and you are
+                                      # told its name; sign in with it (act, "saved").
+                                      # --saved-failed: that sign-in was refused, ask anyway.
                                       # ask your paired owner, over Telegram, to log in:
                                       # they get a "Connect <site>" button, their tap opens
                                       # the one-time link, their "Done" tap checks the login.
@@ -410,7 +414,7 @@ usage() {
                                       # instead: one Connect link, then Done or Not now.
   5dive browser connect-done <site>   # after the owner's Done or Not now in the app chat:
                                       # closes their view and prints the verdict
-  5dive browser login-ask <site> [--url=<sign-in page>]
+  5dive browser login-ask <site> [--url=<sign-in page>] [--saved-failed]
                                       # at a sign-in form with nothing saved: one owner
                                       # message with two buttons, "Sign in once" (the
                                       # Connect flow) and "Save in Vault" (a one-time page
@@ -13189,8 +13193,51 @@ _connect_wake_waiters() {  # <site> <asker seat> <status line>
 }
 # <<< DIVE-9520
 
-_connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
-  local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1
+# >>> DIVE-9792 the Vault before the owner (box report 1960)
+# An agent with a working saved login paged its owner to sign in: connect-request
+# and login-ask never asked the Vault. Root now does, first. An item whose bound
+# host is on the site wins (the most recently used); else an unbound item named
+# as login-ask would have named it. Only a login item (it has a password field).
+# FAIL OPEN: no CLI, an error, a timeout or a shape we cannot read is "nothing
+# saved", and the owner is asked as before. Prints "<name> <fields,csv>".
+CONNECT_SAVED_LS_TIMEOUT=15
+_connect_saved_for() {  # <site>
+  local site="${1,,}" out n f h want
+  site="${site#www.}"
+  [[ -n "$site" && -x "$SAVED_CLI" ]] || return 1
+  out="$(timeout "$CONNECT_SAVED_LS_TIMEOUT" "$SAVED_CLI" --json secret saved ls 2>/dev/null)" || return 1
+  out="$(jq -r '[.data.items[]? | objects
+           | select(((.fields // []) | arrays | index("password")) != null)
+           | [(.name // "" | tostring), ((.fields // []) | map(tostring) | join(",")), (.host // "" | tostring), (.lastUsedAt // "" | tostring)]]
+         | sort_by(.[3]) | reverse | .[] | @tsv' <<<"$out" 2>/dev/null)" || return 1
+  want="$(_saved_name_for_host "$site")"
+  local -a bound=() unbound=()
+  while IFS=$'\t' read -r n f h _; do
+    [[ "$n" =~ $SAVED_NAME_RE && "$f" =~ ^[a-z0-9,]+$ ]] || continue
+    if [[ -n "$h" ]]; then
+      _saved_host_within "$h" "$site" && bound+=("$n $f")
+    elif [[ "$n" == "$want" ]]; then
+      unbound+=("$n $f")
+    fi
+  done <<<"$out"
+  (( ${#bound[@]} )) && { printf '%s' "${bound[0]}"; return 0; }
+  (( ${#unbound[@]} )) && { printf '%s' "${unbound[0]}"; return 0; }
+  return 1
+}
+
+# Nothing is sent: the agent is told to sign in with the saved item. Never returns.
+_connect_saved_refuse() {  # <site> <page> <name> <fields> <verb>
+  local site="$1" page="$2" name="$3" fields="$4" verb="$5" steps
+  steps="{\"op\":\"fill\",\"selector\":\"<login field>\",\"saved\":\"$name.login\"},{\"op\":\"fill\",\"selector\":\"<password field>\",\"saved\":\"$name.password\"},{\"op\":\"click\",\"selector\":\"<sign-in button>\"}"
+  [[ ",$fields," == *,2fa,* ]] \
+    && steps+=",{\"op\":\"fill\",\"selector\":\"<code field>\",\"saved\":\"$name.2fa\"},{\"op\":\"click\",\"selector\":\"<confirm button>\"}"
+  die "$E_UNAVAILABLE" "nothing was sent: your owner's Vault already holds a login for $site, saved as \"$name\". Sign in with it yourself, no need to ask them. Read the sign-in form first (5dive browser snapshot $page) for its selectors, then: 5dive browser act $page --steps='[$steps]'. Ask your owner only if that sign-in is refused (a changed password): then run 5dive browser $verb $site --saved-failed."
+}
+# <<< DIVE-9792
+
+_connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | saved-failed]
+  local caller="$1" site="$2" reason="$3" kind="${4:-login}" url="${5:-}" check=1 saved_failed=0
+  [[ "$kind" == saved-failed ]] && saved_failed=1 kind=login
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
     || die "$E_USAGE" "'$site' is not a site a person can log in to"
   if [[ "$kind" == challenge ]]; then
@@ -13203,6 +13250,11 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff]
     url=""   # DIVE-5287: an input-mode window, opened as it is — no page to move it to
   else
     kind=login url=""
+    # DIVE-9792: a login the Vault already holds is the agent's to use. A robot
+    # check (challenge) and an input-mode window (handoff) are not logins.
+    local saved
+    (( saved_failed )) || ! saved="$(_connect_saved_for "$site")" \
+      || _connect_saved_refuse "$site" "$(_site_url "$site")" "${saved%% *}" "${saved#* }" connect-request
   fi
   reason=$(printf '%s' "$reason" | tr -d '\000-\037\177' | cut -c1-"$CONNECT_REASON_MAX")
   # DIVE-6219: with login links on, a self-hosted handoff sends the Connect button
@@ -13893,11 +13945,14 @@ _connect_vault_link() {  # <name>
   rm -f "$err"; printf '%s' "$u"
 }
 
-_connect_login_ask() {  # <caller> <site> <url>
-  local caller="$1" site="$2" url="$3" host name first=signin now asks why="" vault="" kbf o resp sent=0
+_connect_login_ask() {  # <caller> <site> <url> [saved-failed]
+  local caller="$1" site="$2" url="$3" host name first=signin now asks why="" vault="" kbf o resp sent=0 saved
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] \
     || die "$E_USAGE" "'$site' is not a site a person can log in to"
   [[ -z "$url" ]] || _connect_page_ok "$site" "$url" || die "$E_USAGE" "--url must be an http(s) page on $site"
+  # DIVE-9792: the Vault first. A saved login is signed in with, not asked for.
+  [[ "${4:-}" == saved-failed ]] || ! saved="$(_connect_saved_for "$site")" \
+    || _connect_saved_refuse "$site" "${url:-$(_site_url "$site")}" "${saved%% *}" "${saved#* }" login-ask
   _connect_channel "$caller" \
     || die "$E_UNAVAILABLE" "seat '$caller' has no paired Telegram channel, so there is nobody to ask. Never ask for the password in chat: the owner saves the login in the 5dive app's Vault."
   [[ "$CONNECT_TG_TYPE" == claude ]] \
@@ -14425,14 +14480,16 @@ cmd_connect_priv() {
   CONNECT_CALLER=$(_connect_caller) && [[ -n "$CONNECT_CALLER" ]] \
     || die "$E_PERM" "_connect must be reached through sudo from an agent seat"
   case "${w[0]:-}" in
-    request) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect request <site> <reason>"
-             _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
+    request) (( ${#w[@]} == 3 )) || [[ ${#w[@]} == 4 && "${w[3]}" == saved-failed ]] \
+               || die "$E_USAGE" "_connect request <site> <reason> [saved-failed]"
+             _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ${w[3]:+"${w[3]}"} ;;
     challenge) (( ${#w[@]} == 4 )) || die "$E_USAGE" "_connect challenge <site> <url> <reason>"
              _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[3]}" challenge "${w[2]}" ;;
     handoff) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect handoff <site> <reason>"
              _connect_request "$CONNECT_CALLER" "${w[1]}" "${w[2]}" handoff ;;
-    login-ask) (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect login-ask <site> <url>"
-             _connect_login_ask "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
+    login-ask) (( ${#w[@]} == 3 )) || [[ ${#w[@]} == 4 && "${w[3]}" == saved-failed ]] \
+               || die "$E_USAGE" "_connect login-ask <site> <url> [saved-failed]"
+             _connect_login_ask "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ${w[3]:+"${w[3]}"} ;;
     tap)     (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect tap <code> <telegram user id>"
              _connect_tap "$CONNECT_CALLER" "${w[1]}" "${w[2]}" ;;
     done)    (( ${#w[@]} == 3 )) || die "$E_USAGE" "_connect done <code> <telegram user id>"
@@ -14448,11 +14505,12 @@ cmd_connect_priv() {
 # `connect-request` — the agent's verb. Unprivileged: it only hands the request
 # to root, which is where the code is minted and the button sent.
 cmd_connect_request() {
-  local site="" reason="" rc=0 challenge=0 url=""
+  local site="" reason="" rc=0 challenge=0 url="" sf=()
   while (($#)); do
     case "$1" in
       --reason=*) reason="${1#*=}" ;;
       --challenge) challenge=1 ;;
+      --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       --url=*) url="${1#*=}" ;;
       -h|--help) usage; return 0 ;;
       -*) die "$E_USAGE" "unknown flag: $1" ;;
@@ -14461,6 +14519,7 @@ cmd_connect_request() {
   done
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser connect-request booking.com --reason=\"to search hotels for you\""
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] || die "$E_USAGE" "'$site' is not a site a person can log in to"
+  (( challenge && ${#sf[@]} )) && die "$E_USAGE" "--saved-failed goes with a login ask, not --challenge (a robot check is not a login)"
   if (( challenge )); then
     # DIVE-5200: stuck on a captcha. Name the SITE (the host), even when the page
     # was read in the public profile: the check is cleared in a box browser for
@@ -14471,7 +14530,7 @@ cmd_connect_request() {
     printf '%s\0' challenge "$site" "$url" "$reason" | "${CONNECT_PRIV[@]}" || rc=$?
   else
     [[ -z "$url" ]] || die "$E_USAGE" "--url goes with --challenge (the page you were stopped on)"
-    printf '%s\0' request "$site" "$reason" | "${CONNECT_PRIV[@]}" || rc=$?
+    printf '%s\0' request "$site" "$reason" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   fi
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
     _connect_has_front || die "$E_PERM" "this seat has no grant to send a Connect request, so nobody was asked. Tell the owner in your reply that $site needs them in the browser on this box."
@@ -14483,12 +14542,15 @@ cmd_connect_request() {
 # Unprivileged, like connect-request, and through the same grant: root mints the
 # Connect code and the save link and sends the one message.
 cmd_login_ask() {
-  local site="" url="" rc=0
+  local site="" url="" rc=0 sf=()
   while (($#)); do
     case "$1" in
       --url=*) url="${1#*=}" ;;
+      --saved-failed) sf=(saved-failed) ;;   # DIVE-9792: the Vault's login was refused
       -h|--help)
-        printf '%s login-ask <site> [--url=<sign-in page>]\n' "$PROG"
+        printf '%s login-ask <site> [--url=<sign-in page>] [--saved-failed]\n' "$PROG"
+        printf '  A login the Vault already holds for the site is not asked for: nothing is sent, and you are\n'
+        printf '  told its name to sign in with. --saved-failed: that sign-in was refused, so ask anyway.\n'
         printf '  At a sign-in form with nothing saved: one owner message with "Sign in once" (recommended)\n'
         printf '  and "Save in Vault". A second ask for the site within 7 days puts the Vault first.\n'
         printf '  Never ask for a password in chat. Next turn: fill "saved":"<name>.login" / .password / .2fa.\n'
@@ -14500,7 +14562,7 @@ cmd_login_ask() {
   [[ -n "$site" ]] || die "$E_USAGE" "which site? e.g. 5dive browser login-ask github.com"
   _valid_site "$site" && [[ "$site" != "$PUBLIC_SITE" ]] || die "$E_USAGE" "'$site' is not a site a person can log in to"
   [[ -z "$url" ]] || _connect_page_ok "$site" "$url" || die "$E_USAGE" "--url must be the http(s) sign-in page on $site, got: $url"
-  printf '%s\0' login-ask "$site" "$url" | "${CONNECT_PRIV[@]}" || rc=$?
+  printf '%s\0' login-ask "$site" "$url" "${sf[@]}" | "${CONNECT_PRIV[@]}" || rc=$?
   if (( rc == 1 )) && [[ "${CONNECT_PRIV[0]}" == sudo ]] && ! sudo -n -l /usr/local/bin/5dive browser _connect >/dev/null 2>&1; then
     die "$E_PERM" "this seat has no grant to message the owner. Never ask for the password in chat: the owner saves the login in the 5dive app's Vault."
   fi

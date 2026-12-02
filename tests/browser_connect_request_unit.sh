@@ -144,6 +144,9 @@ export FAKE_LOG="$TMP/fake.log" FAKE_CTL="$TMP/ctl"
 # DIVE-9003: where the asking seat's saved logins live, and the box's offers.
 # Empty until T9003: every earlier arm is a site with no saved login.
 export FIVEDIVE_BROWSER_PROFILE_ROOT="$TMP/profiles" FIVEDIVE_BROWSER_SESSION_ROOT="$TMP/sessions"
+# DIVE-9792: root asks the Vault (`5dive --json secret saved ls`) before a login
+# ask. Never the host's own CLI: until the V arms, there is none (fail open).
+export FIVEDIVE_BROWSER_SAVED_CLI="$TMP/no-5dive"
 
 priv() { printf '%s\0' "$@" | "$BROWSER" _connect; }
 reset() { : >"$TMP/stub.log"; : >"$FAKE_LOG"; rm -f "$TMP"/ctl.{noprofile,authed,bind500,tgfail,badpath,servefail,broken,novline,snap404,snapneterr,snapsoft404,snapclear,snapstop,snapslow,snaptwo,snapdoc}; }
@@ -701,6 +704,13 @@ printf '{"dmPolicy":"allowlist","allowFrom":["%s"],"groups":{}}\n' "$OWNER" >"$A
 # that asks for a password.
 cat >"$TMP/fake-5dive" <<'SH'
 #!/usr/bin/env bash
+# DIVE-9792: the Vault's list, from a fixture; logged apart so LA's log stays exact.
+if [[ "$*" == "--json secret saved ls" ]]; then
+  printf '%s\n' "$*" >>"$FAKE5_LOG.ls"
+  [[ -f "$FAKE_CTL.lsfail" ]] && { echo "error: secret saved needs root" >&2; exit 77; }
+  if [[ -f "$FAKE_CTL.items" ]]; then cat "$FAKE_CTL.items"; else echo '{"ok":true,"data":{"names":[],"items":[]}}'; fi
+  exit 0
+fi
 printf '%s\n' "$*" >>"$FAKE5_LOG"
 [[ -f "$FAKE_CTL.nolink" ]] && { echo "error: this box has no https name an owner's browser can reach" >&2; exit 5; }
 for a in "$@"; do
@@ -798,7 +808,106 @@ reset
 out=$("$BROWSER" login-ask github.com --url=https://evil.test/login 2>&1); rc=$?
 t  "LA14 --url on another site is refused, nobody asked" "64 0" "$rc $(jq -c 'select(.path|test("sendMessage"))' "$TMP/stub.log" | wc -l)"
 lareset
-unset FIVEDIVE_BROWSER_SAVED_CLI
+
+# ---- V: the Vault before the owner (DIVE-9792, box report 1960) -----------------
+# The agent ran connect-request for a site whose login the Vault already held, and
+# the owner was paged. Root now reads `secret saved ls` first: a login item bound to
+# the site, or unbound and named for it, means NOTHING is sent, a non-zero exit,
+# and a line naming the item to sign in with. --saved-failed sends as before; a
+# robot check is not a login; a Vault that cannot be read fails open.
+item() {  # <name> <fields csv> <host or ""> <lastUsedAt or "">
+  jq -nc --arg n "$1" --arg f "$2" --arg h "$3" --arg a "$4" \
+    '{name:$n, fields:($f|split(",")), login:null, host:(if $h=="" then null else $h end), lastUsedAt:(if $a=="" then null else $a end), lastUsedBy:null, last4:null}'
+}
+items() { jq -sc '{ok:true, data:{names:map(.name), items:.}}' >"$TMP/ctl.items"; }
+vreset() { reset; : >"$FAKE5_LOG"; : >"$FAKE5_LOG.ls"; rm -rf "$TMP/req"/*; rm -f "$TMP"/ctl.{items,lsfail}; }
+sends() { grep -c sendMessage "$TMP/stub.log" 2>/dev/null || true; }
+export FIVEDIVE_BROWSER_SAVED_CLI="$TMP/fake-5dive"
+MK=www.marukyu-koyamaen.co.jp
+
+vreset; { item marukyu login,password "$MK" 2026-12-01T05:00:00Z; item visa number,exp,cvc,holder "$MK" ""; } | items
+out=$("$BROWSER" connect-request "$MK" --reason="to order matcha" 2>&1); rc=$?
+t  "A1 bound-host match: exit 69, nothing sent" "69 0" "$rc $(sends)"
+t  "A1 ...the Vault was asked once, by root's half" "--json secret saved ls" "$(cat "$FAKE5_LOG.ls")"
+tc "A1 ...the line names the item to fill" '"saved":"marukyu.password"' "$out"
+tc "A1 ...and its login" '"saved":"marukyu.login"' "$out"
+tn "A1 ...no 2fa step for an item without one" 'marukyu.2fa' "$out"
+tc "A1 ...it says nothing was sent" "nothing was sent: your owner's Vault already holds a login for $MK" "$out"
+tc "A1 ...and how to ask anyway" "5dive browser connect-request $MK --saved-failed" "$out"
+tn "A1 ...a card is never offered as a login" 'visa.' "$out"
+t  "A1 ...no request code was minted" "" "$(ls "$TMP/req" 2>/dev/null)"
+vreset; item marukyu login,password,2fa "$MK" "" | items
+out=$("$BROWSER" connect-request marukyu-koyamaen.co.jp 2>&1); rc=$?
+t  "A1b the site without www still matches the www-bound item" "69 0" "$rc $(sends)"
+tc "A1b ...and an item with 2FA gets the code step" '"saved":"marukyu.2fa"' "$out"
+# Two bound items: the most recently used wins.
+vreset; { item mk-old login,password "$MK" 2026-10-01T00:00:00Z; item mk-new login,password "shop.$MK" 2026-11-30T00:00:00Z; } | items
+out=$("$BROWSER" connect-request "$MK" 2>&1); rc=$?
+t  "A1c two bound items: the most recently used is named" "69 yes no" "$rc $(has_ 'mk-new.password' "$out") $(has_ 'mk-old.' "$out")"
+
+vreset; { item github login,password "" ""; item gitlab login,password "" ""; } | items
+out=$("$BROWSER" connect-request github.com 2>&1); rc=$?
+t  "A2 unbound item named for the host: exit 69, nothing sent" "69 0" "$rc $(sends)"
+tc "A2 ...names it" '"saved":"github.password"' "$out"
+# An item named for the host but bound to ANOTHER site is that site's login.
+vreset; item github login,password gitlab.com "" | items
+out=$("$BROWSER" connect-request github.com 2>&1); rc=$?
+t  "A2b an item bound elsewhere is not offered: sent as today" "0 1" "$rc $(sends)"
+
+vreset; { item gitlab login,password "" ""; item booking login,password "" ""; item apikey value "" ""; } | items
+out=$("$BROWSER" connect-request github.com --reason="to star a repo" 2>&1); rc=$?
+t  "A3 no match: the Connect button is sent as today" "0 1" "$rc $(sends)"
+tc "A3 ...in today's words" "Nothing is bound until they tap" "$out"
+vreset
+out=$("$BROWSER" connect-request github.com 2>&1); rc=$?
+t  "A3b an empty Vault: sent" "0 1" "$rc $(sends)"
+
+vreset; item marukyu login,password "$MK" "" | items
+out=$("$BROWSER" connect-request "$MK" --saved-failed 2>&1); rc=$?
+t  "A4 --saved-failed with a match: sent" "0 1" "$rc $(sends)"
+tc "A4 ...as a Connect button" "Connect $MK" "$(jq -r 'select(.path|test("sendMessage")) | .form.reply_markup' "$TMP/stub.log" | jq -r '.inline_keyboard[0][0].text')"
+out=$(priv request "$MK" "why" bogus 2>&1); rc=$?
+t  "A4b root's half takes only the literal saved-failed word" 64 "$rc"
+
+vreset; item marukyu login,password "$MK" "" | items
+out=$("$BROWSER" login-ask "$MK" --url="https://$MK/login" 2>&1); rc=$?
+t  "A5 login-ask with a match: exit 69, nothing sent, no save link minted" "69 0 " "$rc $(sends) $(cat "$FAKE5_LOG")"
+tc "A5 ...names the item, on the sign-in page it was given" "5dive browser act https://$MK/login --steps=" "$out"
+tc "A5 ...with the password ref" '"saved":"marukyu.password"' "$out"
+tc "A5 ...and how to ask anyway" "5dive browser login-ask $MK --saved-failed" "$out"
+vreset; item gitlab login,password "" "" | items
+out=$("$BROWSER" login-ask github.com 2>&1); rc=$?
+t  "A5b login-ask with no match: sent as today" "0 1" "$rc $(sends)"
+vreset; item marukyu login,password "$MK" "" | items
+out=$("$BROWSER" login-ask "$MK" --saved-failed 2>&1); rc=$?
+t  "A5c login-ask --saved-failed with a match: sent" "0 1" "$rc $(sends)"
+
+vreset; item marukyu login,password "$MK" "" | items
+out=$("$BROWSER" connect-request "$MK" --challenge --url="https://$MK/cart" 2>&1); rc=$?
+t  "A6 --challenge with a match: a robot check is still sent" "0 1" "$rc $(sends)"
+out=$("$BROWSER" connect-request "$MK" --challenge --url="https://$MK/cart" --saved-failed 2>&1); rc=$?
+t  "A6b --challenge --saved-failed is a usage error" 64 "$rc"
+
+vreset; item marukyu login,password "$MK" "" | items; : >"$TMP/ctl.lsfail"
+out=$("$BROWSER" connect-request "$MK" 2>&1); rc=$?
+t  "A7 the Vault CLI errors: fail open, sent" "0 1" "$rc $(sends)"
+vreset; printf 'not json\n' >"$TMP/ctl.items"
+out=$("$BROWSER" connect-request "$MK" 2>&1); rc=$?
+t  "A7b the Vault answers garbage: fail open, sent" "0 1" "$rc $(sends)"
+vreset; item marukyu login,password "$MK" "" | items
+out=$(FIVEDIVE_BROWSER_SAVED_CLI="$TMP/no-5dive" "$BROWSER" connect-request "$MK" 2>&1); rc=$?
+t  "A7c no Vault CLI at all: fail open, sent" "0 1" "$rc $(sends)"
+
+# M1: the pre-fix tree. The check disabled (the helper finds nothing), both halves.
+MUT="$TMP/browser.mut9792"
+sed '/^_connect_saved_for() {  # <site>$/a\  return 1' "$BROWSER" >"$MUT"; chmod +x "$MUT"
+t  "M1 the mutant differs from the real file by exactly one added line" "1 0" \
+   "$(diff "$BROWSER" "$MUT" | grep -c '^>') $(diff "$BROWSER" "$MUT" | grep -c '^<')"
+vreset; item marukyu login,password "$MK" "" | items
+out=$(FIVEDIVE_BROWSER_CONNECT_PRIV="$MUT" "$MUT" connect-request "$MK" 2>&1); rc=$?
+t  "M1 MUTANT (no Vault check): A1's owner is paged" "0 1" "$rc $(sends)"
+vreset
+export FIVEDIVE_BROWSER_SAVED_CLI="$TMP/no-5dive"
 
 # ---- T9003: two saved logins cover the page (box report 1323) --------------------
 # example.com answers for *.example.com and sub.example.com for itself, so a bare URL
