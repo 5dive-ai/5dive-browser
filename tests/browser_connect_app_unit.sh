@@ -84,6 +84,8 @@ case "$*" in
     if [[ -n "${AUTO_HOST:-}" ]]; then jq -nc --arg h "$AUTO_HOST" '{ok:true,data:{on:true,managed:true,mode:"ip",host:$h}}'
     else echo '{"ok":false,"error":{"code":7,"message":"no https name on this box: this box has no public IPv4 address (it is behind a router or NAT)"}}'; exit 7; fi ;;
   "agent send "*) { cat; printf '\n'; } >>"$CLI_LOG" ;;
+  # DIVE-9792: root reads the Vault before a login ask; nothing is saved here.
+  "--json secret saved ls") echo '{"ok":true,"data":{"names":[],"items":[]}}' ;;
 esac
 exit 0
 SH
