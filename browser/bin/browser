@@ -12371,12 +12371,14 @@ CONNECT_PRIV=(sudo -n /usr/local/bin/5dive browser _connect)
 # DIVE-7133: a self-hosted box linked to 5dive.app (the link script's marker,
 # with the API, beside the box token). An ask goes to the agent's app chat first.
 CONNECT_CHATONLY_MARK=/etc/5dive/chat-only
+CONNECT_API_BASE_FILE=/etc/5dive/api-base   # DIVE-9861: where a 5dive server's app chat is (the CLI's five_api_base)
 CONNECT_APP_OK=0             # set only in-process by the app path, never from the environment
 CONNECT_VIEW_OK=0            # set only in-process by view-done (DIVE-7675), never from the environment
 CONNECT_MSGS="" CONNECT_LINK_BIND=""
 CONNECT_APP_FG=0             # the harness runs the https set-up in the foreground
 CONNECT_APP_VIEW_TTL=1800    # the link in the chat works once, for 30 minutes
 CONNECT_APP_WHY="" CONNECT_APP_HOST="" CONNECT_APP_EXP=""
+CONNECT_APP_SEALED=0         # DIVE-9861: the ask went to the seat's chat plugin to seal
 CONNECT_HTTPS_CADDYFILE=/etc/5dive/secret-https.Caddyfile
 HANDOFF_SSH_SEAM=0 HANDOFF_SSH_USER="" HANDOFF_SSH_ADDR=""
 # TEST SEAMS, honoured only WITHOUT root. Unprivileged, every one of them points
@@ -12394,6 +12396,7 @@ if [[ $EUID -ne 0 ]]; then
   CONNECT_SETUP_SELF="${FIVEDIVE_BROWSER_SETUP_SELF:-$CONNECT_SETUP_SELF}"
   CONNECT_ASKS_DIR="${FIVEDIVE_BROWSER_ASKS_DIR:-$CONNECT_ASKS_DIR}"
   CONNECT_CHATONLY_MARK="${FIVEDIVE_CHAT_ONLY_MARK:-$CONNECT_CHATONLY_MARK}"
+  CONNECT_API_BASE_FILE="${FIVEDIVE_API_BASE_FILE:-$CONNECT_API_BASE_FILE}"
   CONNECT_HTTPS_CADDYFILE="${FIVEDIVE_SECRET_HTTPS_CADDYFILE:-$CONNECT_HTTPS_CADDYFILE}"
   [[ -n "${FIVEDIVE_BROWSER_APP_FG:-}" ]] && CONNECT_APP_FG=1
   [[ -n "${FIVEDIVE_BROWSER_CONNECT_DIR:-}" ]] && CONNECT_SHELL_SEAM=1
@@ -13271,6 +13274,9 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | sa
   local shell=0 app=0
   if [[ "$kind" != handoff ]] && _connect_app_linked "$caller"; then
     app=1
+  elif [[ "$kind" != handoff ]] && _connect_app_hosted "$caller"; then
+    # DIVE-9861: a 5dive server whose seat has no Telegram owner to tap a button.
+    app=1
   elif ! _connect_has_front && ! { _connect_channel "$caller" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]; }; then
     shell=1
   else
@@ -13673,6 +13679,52 @@ cmd_asks() {
 _connect_app_rec() { printf '%s/app/%s' "${CONNECT_DIR:?}" "$(_connect_shell_key "$1" "$2")"; }
 
 # The box is linked: the marker names the API and the box token is there. Sets CONNECT_APP_API.
+# DIVE-9861 (lodar 2026-12-03, Felix on chill-gorge: «Ссылку-кнопку прислать не
+# могу: я пока работаю без Телеграма»). On a 5dive server the Connect button went
+# to Telegram only, so a seat with no Telegram owner had nobody to ask, and its
+# owner, who reads that agent in the app chat, was sent to Connected sites by hand.
+# Such a seat now asks in its app chat, as a linked self-hosted box does: one
+# message, the link on the server's own 5dive address, Done and Not now. A seat
+# whose owner taps Telegram buttons keeps Telegram.
+_connect_tg_ready() {  # <caller>: a Telegram owner who can tap a Connect button
+  [[ ! -e "$CONNECT_LOCAL_ONLY" ]] && _connect_channel "$1" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]
+}
+
+# A 5dive server, the seat has no Telegram owner, and the box token is there. Sets CONNECT_APP_API.
+_connect_app_hosted() {  # <caller>
+  local api="" tok
+  CONNECT_APP_API=""
+  _connect_has_front || return 1
+  [[ "$1" =~ ^agent-[a-z][a-z0-9-]{0,15}$ ]] || return 1   # the chat's agent-name rule
+  _connect_tg_ready "$1" && return 1
+  tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
+  [[ -n "$tok" ]] || return 1
+  [[ -r "$CONNECT_API_BASE_FILE" ]] && IFS= read -r api <"$CONNECT_API_BASE_FILE" 2>/dev/null
+  [[ "$api" =~ ^https?://[A-Za-z0-9.:-]+(/[A-Za-z0-9._/-]*)?$ ]] || api=https://api.5dive.com
+  CONNECT_APP_API="${api%/}"
+}
+
+# An encrypted app chat refuses a message the box did not seal, and only the
+# seat's own chat plugin seals. So the ask goes to that plugin's outbox, written
+# AS THE SEAT (never root into a seat's folder), and the plugin seals the text,
+# the question and the link together (dashboard plugin with DIVE-9861; the CLI's
+# seal keeps the link from DIVE-9861). rc 1: the seat has no chat plugin here.
+_connect_app_sealed() {  # <caller> <text> <metadata json>
+  local home dir name body
+  home=$(getent passwd "$1" | cut -d: -f6)
+  [[ $EUID -ne 0 && -n "${FIVEDIVE_BROWSER_CONNECT_HOME:-}" ]] && home="$FIVEDIVE_BROWSER_CONNECT_HOME"
+  [[ -n "$home" ]] || return 1
+  if [[ -d "$home/.codex/channels/dispatcher/outbox/dashboard" ]]; then dir="$home/.codex/channels/dispatcher/outbox/dashboard"
+  elif [[ -d "$home/.claude/channels/dashboard" ]]; then dir="$home/.claude/channels/dashboard/notice-outbox"
+  else return 1; fi
+  name="browser-connect-$(date +%s%N)-$$.json"
+  body=$(jq -c --arg t "$2" '{source:"dashboard", chat_id:"dashboard", text:$t} + ({question, link} | with_entries(select(.value != null)))' <<<"$3") || return 1
+  # The link rides on stdin, never in argv.
+  local -a as=()
+  [[ $EUID -eq 0 ]] && as=(runuser -u "$1" --)
+  printf '%s\n' "$body" | "${as[@]}" sh -c 'umask 077; mkdir -p "$1" && cat >"$1/.$2.tmp" && mv -f "$1/.$2.tmp" "$1/$2"' sh "$dir" "$name"
+}
+
 _connect_app_linked() {  # <caller>
   local api tok
   CONNECT_APP_API=""
@@ -13693,10 +13745,16 @@ _connect_app_post() {  # <caller> <text> <metadata json>
   f="$CONNECT_DIR/.app-post.$$"
   ( umask 077; jq -nc --arg a "${1#agent-}" --arg b "$2" --argjson m "$3" '{agent:$a, body:$b, metadata:$m}' > "$f" ) || { rm -f "$f"; return 1; }
   tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
-  printf 'header = "authorization: Bearer %s"\n' "$tok" \
-    | curl -sS -4 -f -o /dev/null --max-time 15 --config - -X POST -H 'content-type: application/json' \
-        --data-binary "@$f" "$CONNECT_APP_API/server/messages/event" 2>/dev/null || rc=1
-  rm -f "$f"
+  local resp="$f.resp" code
+  code=$(printf 'header = "authorization: Bearer %s"\n' "$tok" \
+    | curl -sS -4 -o "$resp" -w '%{http_code}' --max-time 15 --config - -X POST -H 'content-type: application/json' \
+        --data-binary "@$f" "$CONNECT_APP_API/server/messages/event" 2>/dev/null) || code=000
+  if [[ "$code" =~ ^2[0-9][0-9]$ ]]; then rc=0
+  # DIVE-9861: an encrypted chat (409 e2e_required): the seat's chat plugin seals it.
+  elif [[ "$code" == 409 ]] && grep -q '"e2e_required"' "$resp" 2>/dev/null; then
+    _connect_app_sealed "$1" "$2" "$3" && CONNECT_APP_SEALED=1 || rc=1
+  else rc=1; fi
+  rm -f "$f" "$resp"
   return "$rc"
 }
 
@@ -13807,6 +13865,15 @@ _connect_app_nolink() {  # <caller> <site> <kind> <url> <reason> <check> <why>
 # Root, from _connect_request.
 _connect_app_ask() {  # <caller> <site> <kind> <url> <reason> <check>
   local caller="$1" site="$2" host
+  # DIVE-9861: a 5dive server has its address already, and no login shell to fall back to.
+  if _connect_has_front; then
+    host=$(sed -n 's/^FIVE_DOMAIN=//p' "$CONNECT_PROVISIONING_ENV" 2>/dev/null | head -1)
+    [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] \
+      || die "$E_UNAVAILABLE" "nobody was asked: this 5dive server names no web address for a Connect link. Tell the owner in your reply that $site needs them in Connected sites in the 5dive app."
+    _connect_app_send "$@" "$host" \
+      || die "$E_UNAVAILABLE" "nobody was asked: $CONNECT_APP_WHY. Nothing is left open. Tell the owner in your reply that $site needs them in Connected sites in the 5dive app."
+    _connect_app_told "$site" "$host"; return 0
+  fi
   if _connect_app_host now; then
     host="$CONNECT_APP_HOST"
     if _connect_app_send "$@" "$host"; then
@@ -13849,6 +13916,7 @@ _connect_app_later() {  # <caller> <site> <kind> <url> <reason> <check>
 _connect_app_told() {  # <site> <host>
   printf 'asked the owner in your chat in the 5dive app: one Connect link to %s in this box'"'"'s browser (on https://%s, one use, until %s), with Done and Not now. You never see the link. Nothing is bound until they open it.\n' \
     "$1" "$2" "$CONNECT_APP_EXP"
+  (( CONNECT_APP_SEALED )) && printf 'Your chat with the owner is encrypted, so your chat plugin sends it sealed; if it cannot seal it, the owner gets nothing, and the link closes by itself when it expires.\n' || true
   _connect_app_next_steps "$1"
 }
 
