@@ -413,11 +413,20 @@ tc "P5 the page sends the size under its bar with the redeem" "body: JSON.string
 tc "P5 ... and wires the bar's Type and Paste (tests/browser_viewer_keyboard_unit.sh)" "const bar = wireBar(document, rfb, t, navigator.clipboard);" "$(cat "$pj")"
 # DIVE-7223: the hosted viewer's layout — a bar with the site, Type, Paste and a
 # visible field — and no off-page input (the Keyboard button that did nothing).
-for id in 'id="bar"' '<b id="site">booking.com</b>' 'id="type"' 'id="paste"' '<form id="pastebox" hidden>' '<input id="pastein"' '#screen{position:absolute;inset:44px 0 0 0'; do
+for id in 'id="bar"' '<b id="site">booking.com</b>' 'id="type"' 'id="paste"' '<form id="pastebox" hidden>' '<input id="pastein"' '#screen{position:fixed;inset:44px 0 0 0'; do
   tc "P6 the page has the hosted viewer's bar: $id" "$id" "$(cat "$TMP/page.html")"
 done
 tn "P6 ... and no input off the page" "left:-100px" "$(cat "$TMP/page.html")"
 tn "P6 ... nor the old Keyboard button" 'id="kbd"' "$(cat "$TMP/page.html")"
+# DIVE-9907 (box report 2126): an iPhone tap on the screen selected text instead of
+# clicking. The served page carries the touch CSS noVNC's own page has, and the Type
+# field stays selectable.
+for css in 'html,body{overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;' \
+           '#screen,#screen canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}' \
+           '#bar button{touch-action:manipulation}' \
+           '#pastein{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}'; do
+  tc "T1 the page stops iOS text selection on a tap: $css" "$css" "$(cat "$TMP/page.html")"
+done
 
 # ---- G: the seams are not a door under root --------------------------------------
 blk=$(awk '/^if \[\[ \$EUID -ne 0 && -n "\$\{FIVEDIVE_BROWSER_LINK_CONF:-\}" \]\]; then$/{p=1} p{print} p&&/^fi$/{p=0}' "$BROWSER")
