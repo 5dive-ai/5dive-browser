@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — a 5dive server asks for a login in the agent's app chat when nobody is on Telegram (DIVE-9861), 1.104.0
+- On a 5dive server, `connect-request` sent its Connect button to Telegram only. An agent with
+  no Telegram owner had nobody to ask and told its owner to open Connected sites by hand (Felix
+  on chill-gorge, 2026-12-03). It now asks in its app chat, as a linked self-hosted server does:
+  one message, the Connect link on the server's own 5dive address (never in the text), and Done
+  and Not now under it. An agent whose owner taps Telegram buttons keeps Telegram.
+- An encrypted app chat refuses a message the server did not seal, so the ask then goes to the
+  agent's own chat plugin to seal, link and buttons included (needs dashboard and the 5dive CLI
+  from DIVE-9861 for the link; an older one sends the words and Done / Not now only).
+
 ### Fixed — the owner is no longer asked to sign in when the Vault already has the login (DIVE-9792), 1.103.5
 - `connect-request` and `login-ask` paged the owner with a Connect button even when the Vault
   held a working login for the site (box report 1960). Root now reads the Vault first: a login

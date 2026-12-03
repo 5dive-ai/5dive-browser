@@ -15,9 +15,12 @@
 #      path, the ask waits there, and the agent is told
 #   R  the API refuses: no live link left, the ask waits in the shell
 #   O  order and negative controls: Telegram paired + linked -> the app chat only;
-#      not linked -> the login shell (DIVE-7078); a hosted box never posts; the
-#      pre-fix tree on the linked fixture posts nothing (skipped where its base
-#      commit is not in the checkout)
+#      not linked -> the login shell (DIVE-7078); the pre-fix tree on the linked
+#      fixture posts nothing (skipped where its base commit is not in the checkout)
+#   H  DIVE-9861, a 5dive server (FIVE_DOMAIN): a seat with no Telegram owner asks
+#      in its app chat, the link on the server's own address (shelld holds the
+#      bind); an encrypted chat (409 e2e_required) hands the ask to the seat's chat
+#      plugin outbox to seal; a Telegram owner keeps Telegram; no token, no post
 # Run unprivileged: every seam is honoured only without root.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -38,6 +41,7 @@ command -v jq >/dev/null || { echo "SKIP: needs jq"; exit 1; }
 cat >"$TMP/api.py" <<'PY'
 import http.server, json, os, sys
 LOG, STATUS = sys.argv[2], sys.argv[3]
+BODY = STATUS + ".body"   # DIVE-9861: what /server/messages/event answers, when set
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def do_POST(self):
@@ -45,9 +49,15 @@ class H(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(n).decode()
         with open(LOG, "a") as f:
             f.write(json.dumps({"path": self.path, "auth": self.headers.get("authorization"), "body": body}) + "\n")
-        try: code = int(open(STATUS).read().strip())
-        except Exception: code = 200
+        code = 200
         out = b'{"ok":true,"result":{"message_id":1}}'
+        # The status (and DIVE-9861's body) answer the app-chat post only: a 5dive
+        # server's viewer bind (shelld) and Telegram are answered 200 as before.
+        if self.path == "/server/messages/event":
+            try: code = int(open(STATUS).read().strip())
+            except Exception: code = 200
+            try: out = open(BODY, "rb").read()
+            except Exception: pass
         self.send_response(code); self.send_header("content-length", str(len(out))); self.end_headers(); self.wfile.write(out)
 http.server.HTTPServer(("127.0.0.1", int(sys.argv[1])), H).serve_forever()
 PY
@@ -120,7 +130,7 @@ export FIVEDIVE_BROWSER_LINK_LIB="$TMP/link/lib" FIVEDIVE_BROWSER_LINK_SYSTEMD_D
 links_on()  { printf 'LINK_MODE=ip\nLINK_HOST=192.0.2.10\nLINK_PORT=3111\n' >"$FIVEDIVE_BROWSER_LINK_CONF"; }
 links_off() { rm -f "$FIVEDIVE_BROWSER_LINK_CONF"; }
 reset() {
-  : >"$FAKE_LOG"; : >"$CLI_LOG"; : >"$TMP/api.log"; rm -f "$TMP/api.status"
+  : >"$FAKE_LOG"; : >"$CLI_LOG"; : >"$TMP/api.log"; rm -f "$TMP/api.status" "$TMP/api.status.body"
   rm -rf "${TMP:?}/req" "${TMP:?}/asks" "${TMP:?}/link/state"; mkdir -p "$TMP/req"
   unset HTTPS_HOST AUTO_HOST
 }
@@ -279,11 +289,73 @@ reset; export FIVEDIVE_CHAT_ONLY_MARK="$TMP/chat-only" FIVEDIVE_CONNECTORD_ENV="
 out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
 t  "O4 a marker with no box token is not linked" "0 0" "$rc $(posts | wc -l)"
 export FIVEDIVE_CONNECTORD_ENV="$TMP/connectord.env"
-# A hosted box (FIVE_DOMAIN) with a stray marker never posts.
-reset; export FIVEDIVE_PROVISIONING_ENV="$TMP/hosted.env"
+# ---- H: DIVE-9861, a 5dive server ---------------------------------------------------
+links_off; reset
+export FIVEDIVE_PROVISIONING_ENV="$TMP/hosted.env" FIVEDIVE_SHELLD_URL="http://127.0.0.1:$PORT"
+export FIVEDIVE_API_BASE_FILE="$TMP/api-base"; printf 'http://127.0.0.1:%s\n' "$PORT" >"$TMP/api-base"
+export FIVEDIVE_CHAT_ONLY_MARK="$TMP/no-marker"
+out=$("$BROWSER" connect-request booking.com --reason="to read the 1910 book" 2>&1); rc=$?
+t  "H1 a 5dive server, no Telegram owner: connect-request exits 0" 0 "$rc"
+tc "H1 ... and says the owner was asked in the app chat" "asked the owner in your chat in the 5dive app" "$out"
+tn "H1 ... with no link in it" "/browser/viewer/" "$out"
+t  "H2 one message to the app chat" 1 "$(posts | wc -l)"
+t  "H2 ... with the box token" "Bearer box-token-0000" "$(posts | jq -r .auth)"
+B=$(post_body)
+t  "H2 ... as this agent" "$WHO" "$(jq -r .agent <<<"$B")"
+tc "H2 ... asking for a login" "$WHO asks you to log in to booking.com" "$(jq -r .body <<<"$B")"
+tn "H2 ... no link in the text" "https://" "$(jq -r .body <<<"$B")"
+t  "H3 the link is on the server's own 5dive address" "https://box.example.5dive.ai/browser/viewer/booking.com/$AAAA" "$(jq -r .metadata.link.url <<<"$B")"
+t  "H3 ... with Done and Not now" "Done|Not now" "$(jq -r '[.metadata.question.options[].label] | join("|")' <<<"$B")"
+t  "H3 the bind went to shelld, not to a login-link server" "1 no" "$(jq -c 'select(.path == "/shell/browser-viewer-bind")' "$TMP/api.log" | wc -l) $([[ -e "$TMP/link/state/binds/booking.com" ]] && echo yes || echo no)"
+t  "H3 nothing waits in a login shell" "" "$(ls "$TMP/asks" 2>/dev/null)"
+: >"$FAKE_LOG"
+out=$("$BROWSER" connect-done booking.com 2>&1); rc=$?
+t  "H4 connect-done closes it, as on a linked box" 0 "$rc"
+tc "H4 ... with the verdict" "booking.com is connected" "$out"
+
+# H5: the chat is encrypted: the API refuses a clear message, the seat's chat plugin seals it.
+reset
+mkdir -p "$TMP/home/.claude/channels/dashboard"
+echo 409 >"$TMP/api.status"
+printf '{"error":"This chat is encrypted. Send it from the 5dive app.","reason":"e2e_required"}' >"$TMP/api.status.body"
 out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
-t  "O5 a hosted box never takes the app path" 0 "$(posts | wc -l)"
-export FIVEDIVE_PROVISIONING_ENV="$TMP/no-provisioning.env"
+t  "H5 an encrypted chat: connect-request still exits 0" 0 "$rc"
+tc "H5 ... and says the chat plugin sends it sealed" "your chat plugin sends it sealed" "$out"
+OB=$(ls "$TMP/home/.claude/channels/dashboard/notice-outbox/"browser-connect-*.json 2>/dev/null | head -1)
+t  "H6 one file in the seat's chat-plugin outbox" 1 "$(ls "$TMP/home/.claude/channels/dashboard/notice-outbox/" 2>/dev/null | grep -c '^browser-connect-.*\.json$')"
+t  "H6 ... no temp file left" "" "$(ls -a "$TMP/home/.claude/channels/dashboard/notice-outbox/" 2>/dev/null | grep '\.tmp$')"
+t  "H6 ... private to the seat" 600 "$(stat -c %a "$OB" 2>/dev/null)"
+t  "H6 ... in the plugin's outbox shape" "dashboard dashboard" "$(jq -r '"\(.source) \(.chat_id)"' "$OB" 2>/dev/null)"
+tc "H6 ... the ask's words" "$WHO asks you to log in to booking.com" "$(jq -r .text "$OB" 2>/dev/null)"
+t  "H6 ... the link and the question go to be sealed with it" "https://box.example.5dive.ai/browser/viewer/booking.com/$AAAA Done|Not now" "$(jq -r '"\(.link.url) \([.question.options[].label] | join("|"))"' "$OB" 2>/dev/null)"
+t  "H6 the clear post carried no more than the refused try" 1 "$(posts | wc -l)"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+# H7: encrypted, and the seat has no chat plugin: nobody was asked, nothing left open.
+reset; rm -rf "$TMP/home/.claude"
+echo 409 >"$TMP/api.status"
+printf '{"reason":"e2e_required"}' >"$TMP/api.status.body"
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "H7 encrypted with no chat plugin: refused" 69 "$rc"
+tc "H7 ... saying nobody was asked" "nobody was asked" "$out"
+tc "H7 ... the view was revoked" "viewer-revoke booking.com" "$(cat "$FAKE_LOG")"
+t  "H7 ... and no app record is left" "" "$(ls "$TMP/req/app" 2>/dev/null)"
+# H8: a Telegram owner who taps buttons keeps Telegram on a 5dive server.
+reset
+mkdir -p "$TMP/home/.claude/channels/telegram"
+printf '{"allowFrom":["1234567890"],"owners":["1234567890"]}\n' >"$TMP/home/.claude/channels/telegram/access.json"
+printf 'TELEGRAM_BOT_TOKEN=000:fake\n' >"$TMP/connectors/telegram-$WHO.env"
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "H8 a Telegram owner: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
+tc "H8 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
+rm -rf "$TMP/home/.claude" "$TMP/connectors/telegram-$WHO.env"
+# H9: no box token: nothing posted, the old refusal.
+reset; export FIVEDIVE_CONNECTORD_ENV="$TMP/no-connectord.env"
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "H9 no box token: nothing to the app" "69 0" "$rc $(posts | wc -l)"
+tc "H9 ... the old words" "has no paired Telegram channel" "$out"
+export FIVEDIVE_CONNECTORD_ENV="$TMP/connectord.env"
+export FIVEDIVE_PROVISIONING_ENV="$TMP/no-provisioning.env" FIVEDIVE_SHELLD_URL="http://127.0.0.1:9" FIVEDIVE_CHAT_ONLY_MARK="$TMP/chat-only"
+unset FIVEDIVE_API_BASE_FILE
 # The pre-fix tree on the linked fixture: nothing reaches the app.
 if git cat-file -e "$BASE:browser/bin/browser" 2>/dev/null; then
   git show "$BASE:browser/bin/browser" >"$TMP/browser-base"; chmod +x "$TMP/browser-base"
