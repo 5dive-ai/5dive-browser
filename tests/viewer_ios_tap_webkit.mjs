@@ -183,7 +183,11 @@ for (const [name, [want, got]] of Object.entries(s)) {
 // that scrolled under the first tap is T4's to catch.
 const tapAt = async (rx, ry) => {
   const box = await page.locator('#screen canvas').boundingBox(), scale = box.width / W;
-  await page.touchscreen.tap(box.x + rx * scale, box.y + ry * scale); await page.waitForTimeout(150);
+  const x = box.x + rx * scale, y = box.y + ry * scale, vp = page.viewportSize();
+  // The screen is drawn larger than the phone (the fitted window is its top-left
+  // corner); a tap off the viewport reaches nothing, so it would test nothing.
+  if (x < 0 || y < 0 || x >= vp.width || y >= vp.height) throw new Error(`harness: tap (${rx},${ry}) is off the ${vp.width}x${vp.height} viewport at (${x},${y})`);
+  await page.touchscreen.tap(x, y); await page.waitForTimeout(150);
 };
 const near = (a, b) => Math.abs(a - b) <= 1;
 const clicks = () => pointer.filter((p, i) => p.mask === 1 && (i === 0 || pointer[i - 1].mask !== 1));
@@ -194,10 +198,10 @@ let c = clicks();
 t('T1 one tap is one left press', 1, c.length);
 t('T1 ... at the point tapped (no offset)', true, !!c[0] && near(c[0].x, 120) && near(c[0].y, 300));
 t('T1 ... and is released', 0, pointer.at(-1)?.mask);
-await tapAt(600, 120);   // within noVNC's 1 s double-tap window, far beyond its 50 px merge
+await tapAt(300, 100);   // within noVNC's 1 s double-tap window, ~270 px from the first, beyond its 50 px merge
 c = clicks();
 t('T2 a second tap elsewhere is its own click, not merged into a double-click', true,
-  c.length === 2 && near(c[1].x, 600) && near(c[1].y, 120));
+  c.length === 2 && near(c[1].x, 300) && near(c[1].y, 100));
 const sel = await page.evaluate(() => ({ type: getSelection().type, text: getSelection().toString() }));
 t('T3 no text is selected on the page after the taps', '', sel.text);
 t('T3 ... and the selection is not a range', true, sel.type !== 'Range');
