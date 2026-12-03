@@ -41,13 +41,21 @@ const t = (name, want, got) => {
 
 // ---- a fake VNC server (RFB 3.8, security None) that records pointer events ----
 const pointer = [];
+const boxLog = [];
+let boxState = 'not opened';
 function fakeBox(ws) {
   let buf = Buffer.alloc(0), state = 'version';
+  boxState = state;
   const send = (b) => ws.send(Buffer.from(b));
-  send(Buffer.from('RFB 003.008\n'));
+  // The server speaks first in RFB. Wait a beat so the page's socket is open
+  // before the first bytes land: noVNC drops a message that beats its 'open'.
+  setTimeout(() => { boxLog.push('sent version'); send(Buffer.from('RFB 003.008\n')); }, 300);
+  ws.onClose((code) => boxLog.push('closed by page ' + code));
   ws.onMessage((data) => {
     buf = Buffer.concat([buf, typeof data === 'string' ? Buffer.from(data, 'latin1') : Buffer.from(data)]);
+    if (state !== 'msgs') boxLog.push(`got ${buf.length} bytes in ${state}`);
     for (;;) {
+      boxState = state;
       if (state === 'version') {
         if (buf.length < 12) return; buf = buf.subarray(12); state = 'sec'; send([1, 1]); continue;
       }
@@ -88,6 +96,8 @@ const browser = await webkit.launch();
 const ctx = await browser.newContext({ ...devices['iPhone 13'] });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('page error: ' + e.message));
+page.on('console', (m) => console.log(`page console ${m.type()}: ${m.text()}`));
+page.on('requestfailed', (r) => console.log(`request failed: ${r.url()} ${r.failure()?.errorText}`));
 await page.routeWebSocket(/^wss:\/\/viewer\.test\//, fakeBox);
 await page.route(ORIGIN + '/**', async (route) => {
   const req = route.request(), path = new URL(req.url()).pathname;
@@ -105,12 +115,28 @@ await page.route(ORIGIN + '/**', async (route) => {
       return route.fulfill({ contentType: TYPES[file.slice(file.lastIndexOf('.'))] || 'application/octet-stream', body: readFileSync(file) });
     }
   }
+  console.log('404 from the test route: ' + path);
   return route.fulfill({ status: 404, body: 'no' });
 });
 
 await page.goto(`${ORIGIN}/browser/viewer/${SITE}/${NONCE}`);
-await page.waitForSelector('#screen canvas', { timeout: 15000 });
-await page.waitForFunction(() => !document.getElementById('type').disabled, null, { timeout: 15000 });
+try {
+  await page.waitForSelector('#screen canvas', { timeout: 15000 });
+  await page.waitForFunction(() => !document.getElementById('type').disabled, null, { timeout: 15000 });
+} catch (e) {
+  // Say WHERE it stopped: the page, the canvas, or the fake box's handshake.
+  const d = await page.evaluate(() => ({
+    msg: document.getElementById('msg')?.textContent, msgShown: document.getElementById('msg')?.style.display,
+    screen: document.getElementById('screen')?.innerHTML.slice(0, 300),
+    canvas: (() => { const c = document.querySelector('#screen canvas'); return c ? [c.width, c.height] : null; })(),
+    typeDisabled: document.getElementById('type')?.disabled,
+  })).catch((x) => ({ evalError: String(x) }));
+  console.log('FAIL: the viewer never connected: ' + e.message.split('\n')[0]);
+  console.log('   page: ' + JSON.stringify(d));
+  console.log('   fake box: state ' + boxState + '; ' + (boxLog.join(' | ') || 'no socket opened'));
+  await browser.close();
+  process.exit(1);
+}
 
 // ---- S: the touch CSS ----
 const css = await page.evaluate(() => {
