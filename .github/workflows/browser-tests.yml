@@ -429,7 +429,9 @@ jobs:
   # the pre-fix page and must be red on the touch CSS. Its own job: it downloads
   # WebKit, the harness job needs no browser.
   viewer-ios-tap:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is 26.04, and playwright 1.49.1's --with-deps asks
+    # apt for 24.04 package names there (libicu74, libvpx9: no candidate).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
