@@ -179,9 +179,12 @@ for (const [name, [want, got]] of Object.entries(s)) {
 }
 
 // ---- T: a tap is a click where it was tapped ----
-const box = await page.locator('#screen canvas').boundingBox();
-const scale = box.width / W;
-const tapAt = async (rx, ry) => { await page.touchscreen.tap(box.x + rx * scale, box.y + ry * scale); await page.waitForTimeout(150); };
+// Measured afresh for each tap, so T2 grades the double-tap merge alone; a page
+// that scrolled under the first tap is T4's to catch.
+const tapAt = async (rx, ry) => {
+  const box = await page.locator('#screen canvas').boundingBox(), scale = box.width / W;
+  await page.touchscreen.tap(box.x + rx * scale, box.y + ry * scale); await page.waitForTimeout(150);
+};
 const near = (a, b) => Math.abs(a - b) <= 1;
 const clicks = () => pointer.filter((p, i) => p.mask === 1 && (i === 0 || pointer[i - 1].mask !== 1));
 

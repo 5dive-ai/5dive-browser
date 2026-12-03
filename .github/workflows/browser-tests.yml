@@ -444,7 +444,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund playwright@1.49.1
           (cd "$RUNNER_TEMP/pw" && npx playwright install --with-deps webkit)
       - name: a tap is a click on an iPhone (this tree)
-        run: NOVNC_DEBUG=1 PW_DIR="$RUNNER_TEMP/pw" node tests/viewer_ios_tap_webkit.mjs browser/lib/login-link-server.py "$RUNNER_TEMP/novnc" fixed
+        run: PW_DIR="$RUNNER_TEMP/pw" node tests/viewer_ios_tap_webkit.mjs browser/lib/login-link-server.py "$RUNNER_TEMP/novnc" fixed
       - name: negative control, the pre-fix page must be red on the touch CSS
         if: success() || failure()
         run: |
