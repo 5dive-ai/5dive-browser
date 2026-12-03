@@ -47,9 +47,8 @@ function fakeBox(ws) {
   let buf = Buffer.alloc(0), state = 'version';
   boxState = state;
   const send = (b) => ws.send(Buffer.from(b));
-  // The server speaks first in RFB. Wait a beat so the page's socket is open
-  // before the first bytes land: noVNC drops a message that beats its 'open'.
-  setTimeout(() => { boxLog.push('sent version'); send(Buffer.from('RFB 003.008\n')); }, 300);
+  boxLog.push('sent version');
+  send(Buffer.from('RFB 003.008\n'));   // the server speaks first in RFB
   ws.onClose((code) => boxLog.push('closed by page ' + code));
   ws.onMessage((data) => {
     buf = Buffer.concat([buf, typeof data === 'string' ? Buffer.from(data, 'latin1') : Buffer.from(data)]);
@@ -104,6 +103,19 @@ await page.route(ORIGIN + '/**', async (route) => {
   if (path === `/browser/viewer/${SITE}/${NONCE}`) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE });
   if (path === `/browser/viewer/${SITE}/${NONCE}/redeem`) {
     const { w, h } = JSON.parse(req.postData() || '{}');
+    // The test double, not the product: Playwright's routeWebSocket installs
+    // `class WebSocket extends WebSocketMock {}`, so send/close/binaryType/on*
+    // sit two prototypes up. noVNC 1.3.0's Websock.attach looks one level up
+    // only and throws 'Raw channel missing property: send', so new RFB() throws
+    // and the page never draws. A real WebSocket has them on its own prototype;
+    // copy them down before page.js builds its socket (it waits for this reply).
+    await page.evaluate(() => {
+      const own = WebSocket.prototype, up = Object.getPrototypeOf(own);
+      for (const k of ['send', 'close', 'binaryType', 'onerror', 'onmessage', 'onopen', 'onclose']) {
+        const d = Object.getOwnPropertyDescriptor(up, k);
+        if (d && !Object.prototype.hasOwnProperty.call(own, k)) Object.defineProperty(own, k, d);
+      }
+    });
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({
       ws: `/browser/viewer/${SITE}/${NONCE}/ws/${'b'.repeat(64)}`, password: 'pw', fit: `${w}x${h}`, screen: `${W}x${H}` }) });
   }
@@ -112,7 +124,11 @@ await page.route(ORIGIN + '/**', async (route) => {
     const rel = normalize(a[1]);
     const file = rel.startsWith('novnc/') ? join(novncRoot, rel.slice(6)) : join(LIB, rel);
     if (!rel.startsWith('..') && existsSync(file)) {
-      return route.fulfill({ contentType: TYPES[file.slice(file.lastIndexOf('.'))] || 'application/octet-stream', body: readFileSync(file) });
+      let body = readFileSync(file);
+      // noVNC logs only warnings by default; at debug its state changes and
+      // handshake steps reach the job log when the viewer does not connect.
+      if (rel === 'novnc/core/util/logging.js' && process.env.NOVNC_DEBUG) body = Buffer.concat([body, Buffer.from("\ninitLogging('debug');\n")]);
+      return route.fulfill({ contentType: TYPES[file.slice(file.lastIndexOf('.'))] || 'application/octet-stream', body });
     }
   }
   console.log('404 from the test route: ' + path);
