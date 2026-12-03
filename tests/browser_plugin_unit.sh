@@ -5978,7 +5978,7 @@ t  'T32m2 NEGATIVE: a login page with no Google button is still refused' '75 1' 
 # the mutant: the page check always says "challenge", and never offers a button
 MUT32MD="$TMP/m32mut"; mkdir -p "$MUT32MD"; cp -r "$ROOT/browser" "$MUT32MD/"
 sed -i 's|  return { challenge: false, why:|  return { challenge: true, why:|; s|  return { verdict: '"'"'offer'"'"'|  return { verdict: '"'"'none'"'"'|' "$MUT32MD/browser/lib/page-check.cjs"
-t  'T32m mutant applied (both verdicts)' 2 "$(grep -cE "^  return \{ (challenge: true, why: 'the marker|verdict: 'none', kind: 'google-button')" "$MUT32MD/browser/lib/page-check.cjs")"
+t  'T32m mutant applied (both verdicts)' 2 "$(grep -cE "^  return \{ (challenge: true, why:|verdict: 'none', kind: 'google-button')" "$MUT32MD/browser/lib/page-check.cjs")"
 # Since DIVE-7881 a challenge stops only where the owner gated it, so the mutant runs gated.
 printf '{"*":["code","robot"]}\n' > "$TMP/gates32all.json"
 t  'T32m MUTANT: tally.so is a challenge again (owner gated all checks)' '75 0' "$(GATES32="$TMP/gates32all.json" m32 "$MUT32MD/browser/bin/browser" tallym.test https://tallym.test/signup "$TSU")"

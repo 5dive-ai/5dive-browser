@@ -5404,7 +5404,11 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required)'
+# DIVE-9927: and Russian (a Russian-language site's "Проверка безопасности" read as no
+# check). grep -i does not fold Cyrillic under LC_ALL=C, and a [Кк] bracket is
+# bytes there, so each word spells its cases as an alternation: plain bytes,
+# right under any locale.
+CHALLENGE_TITLE_MARKER='(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required|(К|к)апч|КАПЧ|(П|п)роверка безопасности|ПРОВЕРКА БЕЗОПАСНОСТИ|(П|п)одтвердите,? что вы (человек|не робот)|(Я|я) не робот|(В|в)ы не робот)'
 # DIVE-9520: "Access Denied" is the site refusing this browser, not a check to
 # clear: the agent tried to tick a box that was not there. It is a stop.
 REFUSED_TITLE_MARKER='access denied'

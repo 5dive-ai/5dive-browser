@@ -8,6 +8,17 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
+- The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
+  безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so
+  `connect-request --challenge` sent the owner nothing (box report 2081).
+- Russian check words now count, in the page title and on the screen: капча (title), проверка
+  безопасности (title), подтвердите, что вы человек / не робот, я не робот, введите символы с
+  картинки. A word in script data, a hidden element or an article's text still does not.
+- A site's own captcha image (an `<img>` named captcha, kcaptcha or капча, with a box or button
+  to answer in) counts as a robot check, like a reCAPTCHA widget.
+- A page with no check no longer tells the agent "the marker matched only hidden text".
+
 ### Added — a 5dive server asks for a login in the agent's app chat when nobody is on Telegram (DIVE-9861), 1.104.0
 - On a 5dive server, `connect-request` sent its Connect button to Telegram only. An agent with
   no Telegram owner had nobody to ask and told its owner to open Connected sites by hand (Felix
