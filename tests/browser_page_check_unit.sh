@@ -142,5 +142,62 @@ t 'A4 a Turnstile inside a hidden part of the page is not a check' false "$(a '<
 t 'A5 ask keeps every challenge() yes: a visible hCaptcha' true "$(a '<html><body><div class="h-captcha" data-sitekey="x"></div></body></html>')"
 t 'A6 a plain login form is not a check' false "$(a '<html><body><form action="/login"><input type="email" name="e"><button>Next</button></form></body></html>')"
 
+# --- DIVE-9927: a captcha on a Russian-language page ------------------------------
+# Report 2081 (exact-swallow): pamyat-naroda.ru's own point-click captcha read as no
+# check, so connect-request --challenge sent the owner nothing. The fixture is shaped
+# from the agent's own snapshot of that page: heading "Проверка безопасности", an img
+# named "Капча", a checkbox "Подтвердите, что вы человек", a button "Отправить".
+RU="$PWD/tests/fixtures/dive-9927/pamyat-naroda-check.html"; RUU='https://pamyat-naroda.ru/heroes/?last_name=x&group=all'
+a() { node "$1" ask "$2" "${3:-}" | jq -r '"\(.challenge) \(.kind // "-")"'; }
+t 'R1 the pamyat-naroda check page: ask() says challenge, kind robot' 'true robot' "$(a "$LIB" "$RU" "$RUU")"
+t 'R1 ... and so does challenge()' true "$(cf "$RU" "$RUU")"
+# each signal alone, so one path cannot hide another's regression
+sed 's|<title>Проверка безопасности</title>|<title>Память народа</title>|; s|<h1>Проверка безопасности</h1>||' "$RU" > "$TMP/ru-notitle.html"
+t 'R1a the same page under a plain title: the captcha image decides' 'true robot' "$(a "$LIB" "$TMP/ru-notitle.html" "$RUU")"
+sed 's|alt="Капча"|alt=""|' "$TMP/ru-notitle.html" > "$TMP/ru-noimg.html"
+t 'R1b ...and with the image unnamed too: the checkbox words decide' 'true robot' "$(a "$LIB" "$TMP/ru-noimg.html" "$RUU")"
+t 'R1c the Russian title alone' true "$(c '<html><head><title>Проверка безопасности</title></head><body>x</body></html>')"
+t 'R1d "Капча" in capitals in a title' true "$(c '<html><head><title>КАПЧА</title></head><body>x</body></html>')"
+t 'R1e a kcaptcha image by its src, with a box to answer in' true "$(c '<html><body><img src="/kcaptcha/index.php?sid=1"><input name="keystring"></body></html>')"
+t 'R1f "Введите символы с картинки"' true "$(c '<html><body><p>Введите символы с картинки</p><input name="c"></body></html>')"
+t 'R1g "Я не робот" by a checkbox' true "$(c '<html><body><label><input type="checkbox"> Я не робот</label></body></html>')"
+t 'R1h verify() hands it to the agent as a robot check' 'offer robot' \
+  "$(node "$LIB" verify "$RU" "$RUU" '[]' | jq -r '"\(.verdict) \(.kind)"')"
+t 'R1i ...and the owner'"'"'s robot gate makes it a stop' 'stop robot' \
+  "$(node "$LIB" verify "$RU" "$RUU" '["robot"]' | jq -r '"\(.verdict) \(.kind)"')"
+# what must stay quiet (DIVE-6241's guard: what a person sees, not what the source says)
+t 'N1 the check words only inside a <script> string: not a challenge' false \
+  "$(c '<html><head><title>Память народа</title><script>var i18n={"captcha":"Капча","check":"Проверка безопасности","h":"Подтвердите, что вы человек"}</script></head><body><h1>Поиск героев</h1><input name="q"><button>Найти</button></body></html>')"
+t 'N1b ...or inside a hidden element: not a challenge' false \
+  "$(c '<html><body><div hidden><img alt="Капча"><p>Подтвердите, что вы человек</p></div><input name="q"></body></html>')"
+t 'N2 a Russian article that mentions captchas in its text: not a challenge' false \
+  "$(c '<html><head><title>Блог</title></head><body><article><h1>Зачем нужна капча</h1><p>Капча и проверка безопасности защищают формы от ботов.</p><input name="q"></article></body></html>' https://blog.example.ru/kapcha)"
+t 'N2b a reCAPTCHA logo image is not a captcha image' false \
+  "$(c '<html><body><img class="recaptcha-logo" src="https://www.gstatic.com/recaptcha/api2/logo_48.png"><input name="q"></body></html>')"
+t 'N2c a captcha illustration with nothing to answer in is not a check' false \
+  "$(c '<html><body><article><img alt="Капча" src="/blog/kapcha.png"><p>текст</p></article></body></html>')"
+t 'N2d "я не робот" inside longer words is not the phrase' false "$(c '<html><body><p>Пример: аня не роботы</p></body></html>')"
+printf '<html><body>x</body></html>' > "$TMP/plain.html"
+t 'W1 a no-check answer no longer claims hidden text that is not there' 'nothing a person can see' \
+  "$(node "$LIB" ask "$TMP/plain.html" | jq -r '.why' | grep -o 'nothing a person can see')"
+# MUTANT M1: the lib at the pre-fix tree. R1 must be red there, or it grades nothing.
+if git cat-file -e 1d7fb09:browser/lib/page-check.cjs 2>/dev/null; then
+  mkdir -p "$TMP/pre" && git show 1d7fb09:browser/lib/page-check.cjs > "$TMP/pre/page-check.cjs" && cp browser/lib/google-signin.cjs "$TMP/pre/"
+  t 'M1 PRE-FIX (1d7fb09) the same page: ask() said no check, so R1 grades the fix' 'false -' "$(a "$TMP/pre/page-check.cjs" "$RU" "$RUU")"
+else
+  FAIL=$((FAIL+1)); printf 'FAIL: M1 needs 1d7fb09 in this clone (checkout fetch-depth: 0)\n'
+fi
+# R2: the bash title marker (bin/browser), under LC_ALL=C where grep -i does not fold Cyrillic
+tmark() { sed -n "s/^CHALLENGE_TITLE_MARKER='\(.*\)'\$/\1/p" | head -1; }
+TM=$(tmark < browser/bin/browser)
+for ti in 'Проверка безопасности' 'Капча' 'ПРОВЕРКА БЕЗОПАСНОСТИ' 'Подтвердите, что вы не робот'; do
+  t "R2 LC_ALL=C: the title marker matches \"$ti\"" y "$(LC_ALL=C grep -qiE "$TM" <<<"$ti" && echo y || echo n)"
+done
+t 'R2n LC_ALL=C: the title marker leaves "Память народа" alone' n "$(LC_ALL=C grep -qiE "$TM" <<<'Память народа' && echo y || echo n)"
+if git cat-file -e 1d7fb09:browser/bin/browser 2>/dev/null; then
+  PM=$(git show 1d7fb09:browser/bin/browser | tmark)
+  t 'R2m PRE-FIX (1d7fb09) the title marker missed "Проверка безопасности"' n "$(LC_ALL=C grep -qiE "$PM" <<<'Проверка безопасности' && echo y || echo n)"
+fi
+
 printf 'page-check: %d pass, %d fail\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

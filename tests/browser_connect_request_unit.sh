@@ -100,7 +100,9 @@ case "$1" in
     # form with an embedded check), written where the look reads it.
     if [[ -f "$FAKE_CTL.snapdoc" ]]; then
       mkdir -p "$FAKE_CTL.art" && cp "$FAKE_CTL.snapdoc" "$FAKE_CTL.art/page.html"
-      jq -nc --arg u "$u" --arg d "$FAKE_CTL.art" '{url:$u, title:"Log in | Example Launchpad", http_status:200, nodes:[], artifacts:$d}'; exit 0
+      # DIVE-9927: the page's own title, when the case names one.
+      ti="Log in | Example Launchpad"; [[ -f "$FAKE_CTL.snaptitle" ]] && ti="$(cat "$FAKE_CTL.snaptitle")"
+      jq -nc --arg u "$u" --arg d "$FAKE_CTL.art" --arg t "$ti" '{url:$u, title:$t, http_status:200, nodes:[], artifacts:$d}'; exit 0
     fi
     st=403 ti="Just a moment..."
     [[ -f "$FAKE_CTL.snap404" ]] && st=404 ti="Error 404 (Not Found)!!1"
@@ -149,7 +151,7 @@ export FIVEDIVE_BROWSER_PROFILE_ROOT="$TMP/profiles" FIVEDIVE_BROWSER_SESSION_RO
 export FIVEDIVE_BROWSER_SAVED_CLI="$TMP/no-5dive"
 
 priv() { printf '%s\0' "$@" | "$BROWSER" _connect; }
-reset() { : >"$TMP/stub.log"; : >"$FAKE_LOG"; rm -f "$TMP"/ctl.{noprofile,authed,bind500,tgfail,badpath,servefail,broken,novline,snap404,snapneterr,snapsoft404,snapclear,snapstop,snapslow,snaptwo,snapdoc}; }
+reset() { : >"$TMP/stub.log"; : >"$FAKE_LOG"; rm -f "$TMP"/ctl.{noprofile,authed,bind500,tgfail,badpath,servefail,broken,novline,snap404,snapneterr,snapsoft404,snapclear,snapstop,snapslow,snaptwo,snapdoc,snaptitle}; }
 binds() { grep -c '"/shell/browser-viewer-bind"' "$TMP/stub.log" 2>/dev/null || true; }
 last_code() { jq -r 'select(.path|test("sendMessage")) | .form.reply_markup' "$TMP/stub.log" | tail -1 | jq -r '.inline_keyboard[0][0].callback_data' | sed 's/^bconn://'; }
 
@@ -501,6 +503,39 @@ t  "E1m the mutant differs from the real file by exactly the look line" 1 "$(dif
 reset; rm -rf "$TMP/req"/*; printf '%s' "$TS_WAIT" >"$TMP/ctl.snapdoc"
 out=$(FIVEDIVE_BROWSER_CONNECT_PRIV="$MUTE" "$MUTE" connect-request futuretools.io --challenge --url="$PAGE" 2>&1); rc=$?
 t  "E1m MUTANT (marker only): the waiting Turnstile reads as no check and nobody is asked, so E1 grades the fix" "69 0" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+reset; rm -rf "$TMP/req"/* "$TMP/ctl.art"
+
+# ---- RU: a captcha on a Russian-language page (DIVE-9927, report 2081) ---------------
+# pamyat-naroda.ru's own point-click captcha: title "Проверка безопасности", an img
+# named "Капча", "Подтвердите, что вы человек", "Отправить". The look read it as no
+# check, refused at "saw no check on it", and the owner got nothing.
+RUFX="$ROOT/tests/fixtures/dive-9927/pamyat-naroda-check.html"; RUPAGE="$PAGE"  # the harness's connected site stands in for pamyat-naroda.ru
+reset; rm -rf "$TMP/req"/*; cp "$RUFX" "$TMP/ctl.snapdoc"; printf '%s' 'Проверка безопасности' >"$TMP/ctl.snaptitle"
+out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" --reason="captcha" 2>&1); rc=$?
+t  "RU1 the Russian check page is a check: the ask goes out, 1 owner message" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+tc "RU1 ... in captcha words" "is stuck on a captcha" "$(jq -r 'select(.path|test("sendMessage")) | .form.text' "$TMP/stub.log")"
+tn "RU1 ... and never the no-check refusal" "saw no check on it" "$out"
+# the title alone decides (CHALLENGE_TITLE_MARKER), and the page alone does (lib/page-check.cjs)
+reset; rm -rf "$TMP/req"/*; printf '<html><body>x</body></html>' >"$TMP/ctl.snapdoc"; printf '%s' 'Проверка безопасности' >"$TMP/ctl.snaptitle"
+out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" 2>&1); rc=$?
+t  "RU2 the Russian title alone is a check: sent" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+reset; rm -rf "$TMP/req"/*; sed 's|<title>Проверка безопасности</title>|<title>Память народа</title>|; s|<h1>Проверка безопасности</h1>||' "$RUFX" >"$TMP/ctl.snapdoc"; printf '%s' 'Память народа' >"$TMP/ctl.snaptitle"
+out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" 2>&1); rc=$?
+t  "RU3 the captcha image and its words under a plain title are a check: sent" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+# MUTANT: the pre-fix tree (1d7fb09): its lib and its title marker. Same page, refused.
+if git -C "$ROOT" cat-file -e 1d7fb09:browser/lib/page-check.cjs 2>/dev/null; then
+  mkdir -p "$TMP/mutru/bin" "$TMP/mutru/lib"; for f in "$ROOT"/browser/lib/*; do ln -sfn "$f" "$TMP/mutru/lib/"; done
+  rm -f "$TMP/mutru/lib/page-check.cjs"; git -C "$ROOT" show 1d7fb09:browser/lib/page-check.cjs >"$TMP/mutru/lib/page-check.cjs"
+  PRE_TM=$(git -C "$ROOT" show 1d7fb09:browser/bin/browser | grep -m1 "^CHALLENGE_TITLE_MARKER=")
+  MUTRU="$TMP/mutru/bin/browser"; awk -v pre="$PRE_TM" '/^CHALLENGE_TITLE_MARKER=/ && !d {print pre; d=1; next} {print}' "$BROWSER" >"$MUTRU"; chmod +x "$MUTRU"
+  t  "RU1m the mutant differs from the real file by exactly the title marker" 1 "$(diff "$BROWSER" "$MUTRU" | grep -c '^<')"
+  reset; rm -rf "$TMP/req"/*; cp "$RUFX" "$TMP/ctl.snapdoc"; printf '%s' 'Проверка безопасности' >"$TMP/ctl.snaptitle"
+  out=$(FIVEDIVE_BROWSER_CONNECT_PRIV="$MUTRU" "$MUTRU" connect-request futuretools.io --challenge --url="$RUPAGE" 2>&1); rc=$?
+  t  "RU1m PRE-FIX: the same page reads as no check and nobody is asked (report 2081), so RU1 grades the fix" "69 0" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+  tc "RU1m ... with report 2081's words" "saw no check on it" "$out"
+else
+  t "RU1m needs 1d7fb09 in this clone (checkout fetch-depth: 0)" present absent
+fi
 reset; rm -rf "$TMP/req"/* "$TMP/ctl.art"
 
 # ---- L: a tap one minute late (DIVE-6725) --------------------------------------------
