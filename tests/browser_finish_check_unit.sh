@@ -173,11 +173,11 @@ expect "G1b English browsing, nothing to check" none "$T/g1e.jsonl"
 expect "G2 FIVEDIVE_BROWSER_FINISH_CHECK=always fires anyway" block "$T/g1.jsonl" 0 FIVEDIVE_BROWSER_FINISH_CHECK=always
 case $LAST in *"site's own control"*) ok "G2b always gives the full check" ;; *) bad "G2b always lacks the full check" ;; esac
 { prompt 'Сколько дел в описи 3?'; pv; } > "$T/g3.jsonl"
-expect "G3 value-only job (Russian)" block "$T/g3.jsonl"
+expect "G3 value-only job (ru)" block "$T/g3.jsonl"
 case $LAST in *"site's own control"*) bad "G3b value-only job got the sort/filter point" ;; *'End with the answer'*) ok "G3b value-only job: the answer point only" ;; *) bad "G3b reason: ${LAST:0:200}" ;; esac
 { prompt 'Найди самые ранние записи, отсортируй по дате'; pv; } > "$T/g4.jsonl"
-expect "G4 Russian sort job" block "$T/g4.jsonl"
-case $LAST in *"site's own control"*) ok "G4b Russian sort gets the full check" ;; *) bad "G4b no full check" ;; esac
+expect "G4 ru sort job" block "$T/g4.jsonl"
+case $LAST in *"site's own control"*) ok "G4b ru sort gets the full check" ;; *) bad "G4b no full check" ;; esac
 BENCH=$(printf '%s\n%s\n%s' 'Calculate a FedEx Ground shipping rate for a 3-pound package from zip code 10019 to zip code 90028.' 'Start at https://www.fedex.com/.' 'When you are done, reply with a final line `ANSWER: <json>` where <json> is {"answer": "<what you found, or what you did>"}.')
 { prompt "$BENCH"; pv; } > "$T/g5.jsonl"
 expect "G5 bench prompt asks for an answer" block "$T/g5.jsonl"

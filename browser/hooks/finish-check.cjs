@@ -15,7 +15,7 @@
 // DIVE-10026: it fires only when the job's own words ask for something to check: a sort,
 // a filter or a ranking (the full check), or a value to report (the answer point only).
 // Browsing with neither (reading an archive catalogue, opening a page to look at it) used
-// to cost a round and sometimes a second message to the owner. English and Russian words.
+// to cost a round and sometimes a second message to the owner. English and Cyrillic words.
 // A job the hook cannot find (an unreadable prompt) still gets the full check.
 // FIVEDIVE_BROWSER_FINISH_CHECK=always restores the old rule: every page turn, full check.
 
@@ -132,7 +132,7 @@ function scan(file) {
 }
 
 // Words that ask for a sort, a filter or a ranking. Each alternative starts at a word
-// boundary (any script: \b is ASCII-only in JS); Russian ones are stems.
+// boundary (any script: \b is ASCII-only in JS); ru ones are stems.
 const W = '(?<![\\p{L}\\p{N}])';
 const SORT_FILTER = new RegExp(W + '(' + [
   'sort(s|ed|ing)?', 'order(ed)? by', 'rank(s|ed|ing)?', 'filter(s|ed|ing)?', 'refine', 'narrow (it |them |the \\w+ )?down',
