@@ -79,6 +79,9 @@ expect "F4 no browser in the session" none "$T/f4.jsonl"
 # F5: browser used in an EARLIER turn only; this turn is something else
 { cat "$T/f1.jsonl"; prompt "thanks, now summarise the README"; bash_call "cat README.md"; result "# x"; say "Summary."; } > "$T/f5.jsonl"
 expect "F5 browser only in an earlier turn" none "$T/f5.jsonl"
+# F5s: the same under the old rule (always), where only the page-verb scope can
+# silence it — the scope arm M1 mutates. Default-mode F5 above is now a gate arm too.
+expect "F5s browser only in an earlier turn, always mode" none "$T/f5.jsonl" 0 FIVEDIVE_BROWSER_FINISH_CHECK=always
 
 # F6: this turn ran only non-page browser verbs
 { prompt "is the browser connected to github?"; bash_call "5dive browser status github.com"; result "connected"; say "Yes."; } > "$T/f6.jsonl"
@@ -187,10 +190,12 @@ sed 's/const kind = mode === .always. ? .full. : wants(job);/const kind = "full"
 out=$(stopin "$T/g1.jsonl" | node "$T/mut4.cjs")
 [ -n "$out" ] && grep -q 'const kind = "full";' "$T/mut4.cjs" && ok "M4 the no-gate mutant blocks G1 (G1 is live)" || bad "M4 mutant silent or sed missed"
 
-# M1 mutant: a hook with no page-verb scope blocks F5 — so F5 tests the scope
+# M1 mutant: a hook with no page-verb scope blocks F5s — so F5s tests the scope.
+# Runs with FINISH_CHECK=always: F5's prompt names no sort/filter/value, so in the
+# default mode the job gate alone silences it and the mutant cannot be told apart.
 sed 's/if (!verbs) return null;/\/\/ mutant: no scope/' browser/hooks/finish-check.cjs > "$T/mut.cjs"
-out=$(stopin "$T/f5.jsonl" | node "$T/mut.cjs")
-[ -n "$out" ] && ok "M1 the no-scope mutant blocks F5 (arm is live)" || bad "M1 mutant silent: F5 does not test the scope"
+out=$(stopin "$T/f5.jsonl" | FIVEDIVE_BROWSER_FINISH_CHECK=always node "$T/mut.cjs")
+[ -n "$out" ] && grep -q '// mutant: no scope' "$T/mut.cjs" && ok "M1 the no-scope mutant blocks F5s (arm is live)" || bad "M1 mutant silent or sed missed: F5s does not test the scope"
 # M2 mutant: no stop_hook_active check in node blocks a second stop — so F2b tests it
 sed 's/if (input.stop_hook_active) return null;//' browser/hooks/finish-check.cjs > "$T/mut2.cjs"
 out=$(stopin "$T/f1.jsonl" 1 | node "$T/mut2.cjs")
