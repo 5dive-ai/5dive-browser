@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.106.0
+### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.109.0
 - Every stop of an act made a new ask and sent it again: the owner got three identical
   instagram.com asks in 43 seconds, and the same contact-form send twice (box report 2201). A stop
   now reuses this agent's ask that is still waiting (not answered, under 30 minutes old) for the
@@ -25,11 +25,37 @@ that file stays where it is.
   delete), "Submit" in a search form or a `method="get"` form is not a post, and "post" counts only
   as the first word of a button ("Post", "Post now").
 
-### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
-- The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
+
+### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.108.0
+- A take-over (`5dive browser handoff <site>`) on a 5dive server with no Telegram owner was refused
+  ("has no paired Telegram channel"). It now goes to the agent's app chat like a Connect ask: one
+  message, a "Take over <site>" button onto the same window the agent drives, Done and Not now.
+  Done hands the window back with take-over words (`connect-done <site>`).
+- A seat with both a Telegram owner and the app sent every Connect and take-over to Telegram, even
+  while the owner was writing in the app. It now goes where the owner wrote last: the dashboard
+  plugin's `last-inbound` stamp (dashboard 0.5.49) newer than Telegram's `lastInboundAt`. Telegram
+  newer, a tie, or no stamp (an older dashboard): Telegram, as before.
+- Harness: the connect-app unit, arms T1-T8 (T8 runs the pre-fix tree on the same fixtures).
+
+### Changed — the finish check fires only when the job asks for a sort, a filter or a value (DIVE-10026), 1.107.0
+- It used to send the agent back after every turn that drove a page. Browsing with nothing to check (reading an
+  archive catalogue, opening a page to look at it) cost an extra round and sometimes a second message to the
+  owner (a genealogy pack's review, 2026-12-06).
+- Now the job's own words decide. A sort, filter or ranking ("cheapest", "newest", "nationwide", "under $50",
+  «по дате», «самые ранние», «не дороже») gets the full three-point check. A value to report ("how many", "what
+  is the price", «сколько», «цена») gets the answer point only. Neither: the agent stops as before. English and
+  Cyrillic words. A job the hook cannot read still gets the full check.
+- The 2026-11-28 bench is kept: of its 14 misses, the 13 in the archived task list all still get a check, 8 of
+  the 9 sort/filter ones the full check; every bench prompt asks for an `ANSWER:` line, so every one is checked.
+- `FIVEDIVE_BROWSER_FINISH_CHECK=always` checks every page turn as before; `=0` turns it off. Set it in the
+  agent's Claude Code settings: `"env": {"FIVEDIVE_BROWSER_FINISH_CHECK": "0"}` in `~/.claude/settings.json`,
+  or, for a pack, the same key in its manifest's `config.env` (5dive CLI, DIVE-10026).
+
+### Fixed — a captcha on a Cyrillic-script page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
+- The check detector knew English words only. A Cyrillic-script archive site's own captcha ("Проверка
   безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so
   `connect-request --challenge` sent the owner nothing (box report 2081).
-- Russian check words now count, in the page title and on the screen: капча (title), проверка
+- Cyrillic check words now count, in the page title and on the screen: капча (title), проверка
   безопасности (title), подтвердите, что вы человек / не робот, я не робот, введите символы с
   картинки. A word in script data, a hidden element or an article's text still does not.
 - A site's own captcha image (an `<img>` named captcha, kcaptcha or капча, with a box or button
@@ -823,7 +849,7 @@ The dropshipping team run on 10-29 (DIVE-6902) needed 6 root steps, all from the
 
 lodar on a self-hosted box, 10-29: the Keyboard button did nothing, and the page did not look like the 5dive.ai hosted viewer.
 
-- **Same layout as the hosted viewer** (shelld's `viewerPage`): a bar on top with the site, one line of help, **Type** and **Paste**, the box's screen under it. Russian when the phone asks for it. The phone fit (DIVE-6646) now sizes the window to the area under the bar.
+- **Same layout as the hosted viewer** (shelld's `viewerPage`): a bar on top with the site, one line of help, **Type** and **Paste**, the box's screen under it. ru when the phone asks for it. The phone fit (DIVE-6646) now sizes the window to the area under the bar.
 - **Type opens a visible field in the bar; Send delivers what was typed**, the way the hosted page does it. The old button focused a 1x1 input off the page and forwarded each keystroke: Gboard's word composition came out doubled ("hhehelhellhello"), its Backspace never arrived, and some phones never raised the keyboard for it. Latin-1 text goes by the box clipboard and Ctrl+V, emptied after 2 s; other text as Unicode keys.
 - **Paste** sends the phone's clipboard at once, or opens the field when the phone will not share it.
 - With the field open, Type hides so Paste still fits a phone-wide bar (the hosted page cuts it off; same fix owed there).

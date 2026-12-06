@@ -5404,7 +5404,7 @@ PROPOSE_RETRY_S="${FIVEDIVE_BROWSER_PROPOSE_RETRY_S:-21600}"
 DRIFT_EVERY_S="${FIVEDIVE_BROWSER_DRIFT_EVERY_S:-86400}"
 # reflex login-marker's own title test (a challenge interstitial can carry none
 # of the body tokens: reddit's "Prove your humanity").
-# DIVE-9927: and Russian (a Russian-language site's "Проверка безопасности" read as no
+# DIVE-9927: and ru (a Cyrillic-script site's "Проверка безопасности" read as no
 # check). grep -i does not fold Cyrillic under LC_ALL=C, and a [Кк] bracket is
 # bytes there, so each word spells its cases as an alternation: plain bytes,
 # right under any locale.
@@ -13393,8 +13393,10 @@ _connect_request() {  # <caller> <site> <reason> [challenge <url> | handoff | sa
   local shell=0 app=0
   if [[ "$kind" != handoff ]] && _connect_app_linked "$caller"; then
     app=1
-  elif [[ "$kind" != handoff ]] && _connect_app_hosted "$caller"; then
+  elif _connect_app_hosted "$caller"; then
     # DIVE-9861: a 5dive server whose seat has no Telegram owner to tap a button.
+    # DIVE-10003: or whose owner is talking in the app chat now; and a take-over
+    # (handoff) goes there too, where it was refused for want of Telegram.
     app=1
   elif ! _connect_has_front && ! { _connect_channel "$caller" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]; }; then
     shell=1
@@ -13809,13 +13811,36 @@ _connect_tg_ready() {  # <caller>: a Telegram owner who can tap a Connect button
   [[ ! -e "$CONNECT_LOCAL_ONLY" ]] && _connect_channel "$1" && [[ "$CONNECT_TG_TYPE" == claude && -n "$CONNECT_TG_OWNERS" ]]
 }
 
-# A 5dive server, the seat has no Telegram owner, and the box token is there. Sets CONNECT_APP_API.
+# DIVE-10003 (DIVE-9861 gap 5): a seat with BOTH a Telegram owner and the app
+# sent its Connect button to Telegram while the owner was writing in the app.
+# The ask goes where the owner wrote last: the app chat's stamp (the dashboard
+# plugin writes last-inbound, epoch seconds, on every app-chat message, from
+# 0.5.49) newer than Telegram's (silence.json lastInboundAt). No app stamp, or a
+# tie: Telegram, as before.
+_connect_seat_home() {  # <seat>
+  local home
+  home=$(getent passwd "$1" | cut -d: -f6)
+  [[ $EUID -ne 0 && -n "${FIVEDIVE_BROWSER_CONNECT_HOME:-}" ]] && home="$FIVEDIVE_BROWSER_CONNECT_HOME"
+  printf '%s' "$home"
+}
+_connect_app_talking() {  # <caller>
+  local home app="" tg
+  home=$(_connect_seat_home "$1"); [[ -n "$home" ]] || return 1
+  [[ -r "$home/.claude/channels/dashboard/last-inbound" ]] && IFS= read -r app <"$home/.claude/channels/dashboard/last-inbound" 2>/dev/null
+  [[ "$app" =~ ^[0-9]{1,12}$ ]] || return 1
+  tg=$(jq -r '.lastInboundAt // 0 | floor' "$home/.claude/channels/telegram/silence.json" 2>/dev/null)
+  [[ "$tg" =~ ^[0-9]{1,12}$ ]] || tg=0
+  (( app > tg ))
+}
+
+# A 5dive server, the seat has no Telegram owner (or its owner is talking in the
+# app chat now), and the box token is there. Sets CONNECT_APP_API.
 _connect_app_hosted() {  # <caller>
   local api="" tok
   CONNECT_APP_API=""
   _connect_has_front || return 1
   [[ "$1" =~ ^agent-[a-z][a-z0-9-]{0,15}$ ]] || return 1   # the chat's agent-name rule
-  _connect_tg_ready "$1" && return 1
+  _connect_tg_ready "$1" && ! _connect_app_talking "$1" && return 1
   tok=$(sed -n 's/^CONNECTORD_TOKEN=//p' "$CONNECT_CONNECTORD_ENV" 2>/dev/null | head -1)
   [[ -n "$tok" ]] || return 1
   [[ -r "$CONNECT_API_BASE_FILE" ]] && IFS= read -r api <"$CONNECT_API_BASE_FILE" 2>/dev/null
@@ -13830,8 +13855,7 @@ _connect_app_hosted() {  # <caller>
 # seal keeps the link from DIVE-9861). rc 1: the seat has no chat plugin here.
 _connect_app_sealed() {  # <caller> <text> <metadata json>
   local home dir name body
-  home=$(getent passwd "$1" | cut -d: -f6)
-  [[ $EUID -ne 0 && -n "${FIVEDIVE_BROWSER_CONNECT_HOME:-}" ]] && home="$FIVEDIVE_BROWSER_CONNECT_HOME"
+  home=$(_connect_seat_home "$1")
   [[ -n "$home" ]] || return 1
   if [[ -d "$home/.codex/channels/dispatcher/outbox/dashboard" ]]; then dir="$home/.codex/channels/dispatcher/outbox/dashboard"
   elif [[ -d "$home/.claude/channels/dashboard" ]]; then dir="$home/.claude/channels/dashboard/notice-outbox"
@@ -13924,6 +13948,12 @@ _connect_app_words() {  # <kind> <check> <site> <reason> <who>
     [[ -n "$reason" ]] && APP_TEXT+=$'\n'"What to do: ${reason}"
     APP_TEXT+=$'\n\n'"Tap Open to see that page in the browser on your server. Do it, then tap Done."
     APP_LABEL="Open ${site}"
+  elif [[ "$kind" == handoff ]]; then
+    # DIVE-10003: Telegram's take-over (DIVE-5287), the same window the agent drives.
+    APP_TEXT="🖐 ${who} is working in ${site} and needs you to take over."
+    [[ -n "$reason" ]] && APP_TEXT+=$'\n'"What for: ${reason}"
+    APP_TEXT+=$'\n\n'"Tap Take over to open the same browser window ${who} is using on your server. ${who} waits while you are in it. Tap Done when you are finished, and ${who} carries on from the page you left."
+    APP_LABEL="Take over ${site}"
   else
     APP_TEXT="🔐 ${who} asks you to log in to ${site} in the browser on your server."
     [[ -n "$reason" ]] && APP_TEXT+=$'\n'"Why: ${reason}"
@@ -14059,6 +14089,10 @@ _connect_app_done() {  # <caller> <site>
     challenge)
       printf 'the owner'"'"'s view is closed and the %s browser is back in your hands. %s\n' "$site" "${st:+$st.}"
       [[ "$chk" == still ]] && printf 'A check is still on the page: say so once and stop; never try to solve it.\n'
+      printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page and carry on.\n' ;;
+    handoff)
+      # DIVE-10003: a take-over from the app chat hands the same window back.
+      printf 'the owner is finished in %s: the window is back in your hands, on the page they left. %s\n' "$site" "${st:+Status: $st.}"
       printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page and carry on.\n' ;;
     *)
       if [[ "$src" == 0 ]]; then printf '%s is connected: %s\n' "$site" "$st"
