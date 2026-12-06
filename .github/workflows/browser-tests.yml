@@ -157,6 +157,9 @@ jobs:
       # DIVE-9520: an approved pay is bound to the amount and payee the owner saw.
       - name: approval-amount harness
         run: bash tests/browser_approval_amount_unit.sh
+      # DIVE-10009: one ask per thing, what the agent typed, a page read is not a post.
+      - name: owner-ask dedupe harness
+        run: bash tests/browser_owner_ask_dedupe_unit.sh
       # DIVE-4997: reflex drafts a login check, the owner approves it, drift.
       # A fake reflex CLI whose candidates really match the fixtures.
       - name: reflex propose harness

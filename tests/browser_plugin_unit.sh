@@ -2626,6 +2626,12 @@ const page = {
     // DIVE-7670: is a click's target a text field (a click there only focuses it)?
     // Unset, it is not; the page-side test itself is graded in browser_pay_checkout_unit F1-F9.
     if (arg && arg.textEntryOf) { rec({ call: 'textentry', sel: arg.sel }); return process.env.PWTEXTENTRY === '1'; }
+    // DIVE-10009: what the control is ({kind, readForm}); unset, a plain button.
+    // Graded on a DOM shim in browser_owner_ask_dedupe_unit. Not on the tape.
+    if (arg && arg.controlOf) return process.env.PWCONTROL ? JSON.parse(process.env.PWCONTROL) : {};
+    // DIVE-10009: is the field a fill types into a plain one (no password)?
+    // PWSECRET_SEL names the selectors that are password fields. Not on the tape.
+    if (arg && arg.plainOf) return !String(process.env.PWSECRET_SEL || '').split(',').filter(Boolean).includes(arg.sel);
     // DIVE-4982: what the risky step will act on. PWPAYLOAD parks what the page
     // shows (recipients, subject...); unset, the page shows nothing readable.
     if (arg && arg.payloadOf) { rec({ call: 'payload', sel: arg.sel, cls: arg.cls });

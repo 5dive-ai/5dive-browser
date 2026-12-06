@@ -8,6 +8,23 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.106.0
+- Every stop of an act made a new ask and sent it again: the owner got three identical
+  instagram.com asks in 43 seconds, and the same contact-form send twice (box report 2201). A stop
+  now reuses this agent's ask that is still waiting (not answered, under 30 minutes old) for the
+  same act at the same step, or for the same page, kind and words. The agent is given the same id
+  and the owner is not messaged again. An expired ask is replaced, so only one is ever waiting.
+- 6 of 9 asks showed the owner only "the page did not show what it will post". When the page
+  shows nothing, the ask now carries what the act typed before the stop (by field, cut to 160
+  characters, at most 4 fields), the button, the page title and address, labelled "what the agent
+  typed", never as what the page showed. A password field, a card or one-time-code field, and a
+  saved login are never included.
+- Plain page reads stopped as a post or a send: a shipping choice "Japan Post (EMS, AVIA,
+  Surface)", a search form's "Submit", Instagram's "Post" menu link and a "Send us an email"
+  link. A link, tab, radio or list option is now never a post or a send (a link can still pay or
+  delete), "Submit" in a search form or a `method="get"` form is not a post, and "post" counts only
+  as the first word of a button ("Post", "Post now").
+
 ### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
 - The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
   безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so
