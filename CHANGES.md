@@ -8,6 +8,17 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.105.0
+- A take-over (`5dive browser handoff <site>`) on a 5dive server with no Telegram owner was refused
+  ("has no paired Telegram channel"). It now goes to the agent's app chat like a Connect ask: one
+  message, a "Take over <site>" button onto the same window the agent drives, Done and Not now.
+  Done hands the window back with take-over words (`connect-done <site>`).
+- A seat with both a Telegram owner and the app sent every Connect and take-over to Telegram, even
+  while the owner was writing in the app. It now goes where the owner wrote last: the dashboard
+  plugin's `last-inbound` stamp (dashboard 0.5.49) newer than Telegram's `lastInboundAt`. Telegram
+  newer, a tie, or no stamp (an older dashboard): Telegram, as before.
+- Harness: the connect-app unit, arms T1-T8 (T8 runs the pre-fix tree on the same fixtures).
+
 ### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
 - The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
   безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so
