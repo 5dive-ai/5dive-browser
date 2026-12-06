@@ -8,6 +8,20 @@ that file stays where it is.
 
 ## Unreleased
 
+### Changed — the finish check fires only when the job asks for a sort, a filter or a value (DIVE-10026), 1.107.0
+- It used to send the agent back after every turn that drove a page. Browsing with nothing to check (reading an
+  archive catalogue, opening a page to look at it) cost an extra round and sometimes a second message to the
+  owner (a genealogy pack's review, 2026-12-06).
+- Now the job's own words decide. A sort, filter or ranking ("cheapest", "newest", "nationwide", "under $50",
+  «по дате», «самые ранние», «не дороже») gets the full three-point check. A value to report ("how many", "what
+  is the price", «сколько», «цена») gets the answer point only. Neither: the agent stops as before. English and
+  Russian words. A job the hook cannot read still gets the full check.
+- The 2026-11-28 bench is kept: of its 14 misses, the 13 in the archived task list all still get a check, 8 of
+  the 9 sort/filter ones the full check; every bench prompt asks for an `ANSWER:` line, so every one is checked.
+- `FIVEDIVE_BROWSER_FINISH_CHECK=always` checks every page turn as before; `=0` turns it off. Set it in the
+  agent's Claude Code settings: `"env": {"FIVEDIVE_BROWSER_FINISH_CHECK": "0"}` in `~/.claude/settings.json`,
+  or, for a pack, the same key in its manifest's `config.env` (5dive CLI, DIVE-10026).
+
 ### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
 - The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
   безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so

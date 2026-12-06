@@ -6,7 +6,9 @@
 # (user prompt, assistant tool_use, user tool_result, isMeta skill text), as seen in
 # the bench rig's nightly-20261128 sessions. Pure node, no Chrome.
 #
-#   page verb since the turn's prompt            -> {"decision":"block", reason with the job}
+#   page verb since the turn's prompt, and the
+#   job names a sort, filter, ranking or value   -> {"decision":"block", reason with the job}
+#   (DIVE-10026) a job with none of those, unless FIVEDIVE_BROWSER_FINISH_CHECK=always -> nothing
 #   second stop, turned off, no page verb, a
 #   page verb only in an EARLIER turn, bad input -> nothing
 set -uo pipefail
@@ -157,6 +159,33 @@ node -e '
 sed 's/if (isCodex(e)) { if (codexStep(e, cx))/if (false) { if (codexStep(e, cx))/' browser/hooks/finish-check.cjs > "$T/mut3.cjs"
 out=$(stopin "$T/x1.jsonl" | node "$T/mut3.cjs")
 [ -z "$out" ] && grep -q 'if (false) { if (codexStep' "$T/mut3.cjs" && ok "M3 the no-Codex mutant is silent on X1 (X1 is live)" || bad "M3 mutant still blocks or sed missed"
+
+# --- DIVE-10026: fire only when the job's words ask for a sort, filter, ranking or value ---
+pv() { bash_call "5dive browser snapshot https://archive.example/fond/5446"; result ok; say "Вот что в описи."; }
+ARCH='Посмотри в каталоге ГАРФ фонд Р-5446, опись 1, что там есть про Ивановых'
+{ prompt "$ARCH"; pv; } > "$T/g1.jsonl"
+expect "G1 archive browsing, nothing to check" none "$T/g1.jsonl"
+{ prompt 'Open the archive catalogue for fond 123 and look through it'; pv; } > "$T/g1e.jsonl"
+expect "G1b English browsing, nothing to check" none "$T/g1e.jsonl"
+expect "G2 FIVEDIVE_BROWSER_FINISH_CHECK=always fires anyway" block "$T/g1.jsonl" 0 FIVEDIVE_BROWSER_FINISH_CHECK=always
+case $LAST in *"site's own control"*) ok "G2b always gives the full check" ;; *) bad "G2b always lacks the full check" ;; esac
+{ prompt 'Сколько дел в описи 3?'; pv; } > "$T/g3.jsonl"
+expect "G3 value-only job (Russian)" block "$T/g3.jsonl"
+case $LAST in *"site's own control"*) bad "G3b value-only job got the sort/filter point" ;; *'End with the answer'*) ok "G3b value-only job: the answer point only" ;; *) bad "G3b reason: ${LAST:0:200}" ;; esac
+{ prompt 'Найди самые ранние записи, отсортируй по дате'; pv; } > "$T/g4.jsonl"
+expect "G4 Russian sort job" block "$T/g4.jsonl"
+case $LAST in *"site's own control"*) ok "G4b Russian sort gets the full check" ;; *) bad "G4b no full check" ;; esac
+BENCH=$(printf '%s\n%s\n%s' 'Calculate a FedEx Ground shipping rate for a 3-pound package from zip code 10019 to zip code 90028.' 'Start at https://www.fedex.com/.' 'When you are done, reply with a final line `ANSWER: <json>` where <json> is {"answer": "<what you found, or what you did>"}.')
+{ prompt "$BENCH"; pv; } > "$T/g5.jsonl"
+expect "G5 bench prompt asks for an answer" block "$T/g5.jsonl"
+for j in "What is the ownership cost of the first car in the list 'best cars'?" 'Find the most viewed TED talk on the topic of robots that lasts between 12 and 18 minutes.' 'Find and open the earliest press release.'; do
+  out=$(node -e 'process.stdout.write(require("./browser/hooks/finish-check.cjs").wants(process.argv[1]))' "$j")
+  [ "$out" = full ] && ok "G6 bench miss gets the full check: ${j:0:40}" || bad "G6 bench miss got '$out': $j"
+done
+# M4 mutant: wants() always 'full' blocks G1 — so G1 tests the job gate
+sed 's/const kind = mode === .always. ? .full. : wants(job);/const kind = "full";/' browser/hooks/finish-check.cjs > "$T/mut4.cjs"
+out=$(stopin "$T/g1.jsonl" | node "$T/mut4.cjs")
+[ -n "$out" ] && grep -q 'const kind = "full";' "$T/mut4.cjs" && ok "M4 the no-gate mutant blocks G1 (G1 is live)" || bad "M4 mutant silent or sed missed"
 
 # M1 mutant: a hook with no page-verb scope blocks F5 — so F5 tests the scope
 sed 's/if (!verbs) return null;/\/\/ mutant: no scope/' browser/hooks/finish-check.cjs > "$T/mut.cjs"
