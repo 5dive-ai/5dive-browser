@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.105.0
+### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.108.0
 - A take-over (`5dive browser handoff <site>`) on a 5dive server with no Telegram owner was refused
   ("has no paired Telegram channel"). It now goes to the agent's app chat like a Connect ask: one
   message, a "Take over <site>" button onto the same window the agent drives, Done and Not now.
@@ -18,6 +18,20 @@ that file stays where it is.
   plugin's `last-inbound` stamp (dashboard 0.5.49) newer than Telegram's `lastInboundAt`. Telegram
   newer, a tie, or no stamp (an older dashboard): Telegram, as before.
 - Harness: the connect-app unit, arms T1-T8 (T8 runs the pre-fix tree on the same fixtures).
+
+### Changed — the finish check fires only when the job asks for a sort, a filter or a value (DIVE-10026), 1.107.0
+- It used to send the agent back after every turn that drove a page. Browsing with nothing to check (reading an
+  archive catalogue, opening a page to look at it) cost an extra round and sometimes a second message to the
+  owner (a genealogy pack's review, 2026-12-06).
+- Now the job's own words decide. A sort, filter or ranking ("cheapest", "newest", "nationwide", "under $50",
+  «по дате», «самые ранние», «не дороже») gets the full three-point check. A value to report ("how many", "what
+  is the price", «сколько», «цена») gets the answer point only. Neither: the agent stops as before. English and
+  Russian words. A job the hook cannot read still gets the full check.
+- The 2026-11-28 bench is kept: of its 14 misses, the 13 in the archived task list all still get a check, 8 of
+  the 9 sort/filter ones the full check; every bench prompt asks for an `ANSWER:` line, so every one is checked.
+- `FIVEDIVE_BROWSER_FINISH_CHECK=always` checks every page turn as before; `=0` turns it off. Set it in the
+  agent's Claude Code settings: `"env": {"FIVEDIVE_BROWSER_FINISH_CHECK": "0"}` in `~/.claude/settings.json`,
+  or, for a pack, the same key in its manifest's `config.env` (5dive CLI, DIVE-10026).
 
 ### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
 - The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
