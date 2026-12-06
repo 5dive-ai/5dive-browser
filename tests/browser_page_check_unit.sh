@@ -142,8 +142,8 @@ t 'A4 a Turnstile inside a hidden part of the page is not a check' false "$(a '<
 t 'A5 ask keeps every challenge() yes: a visible hCaptcha' true "$(a '<html><body><div class="h-captcha" data-sitekey="x"></div></body></html>')"
 t 'A6 a plain login form is not a check' false "$(a '<html><body><form action="/login"><input type="email" name="e"><button>Next</button></form></body></html>')"
 
-# --- DIVE-9927: a captcha on a Russian-language page ------------------------------
-# Report 2081 (exact-swallow): a Russian-language archive site's own point-click captcha read as no
+# --- DIVE-9927: a captcha on a Cyrillic-script page ------------------------------
+# Report 2081 (exact-swallow): a Cyrillic-script archive site's own point-click captcha read as no
 # check, so connect-request --challenge sent the owner nothing. The fixture is shaped
 # from the agent's own snapshot of that page: heading "Проверка безопасности", an img
 # named "Капча", a checkbox "Подтвердите, что вы человек", a button "Отправить".
@@ -156,7 +156,7 @@ sed 's|<title>Проверка безопасности</title>|<title>Поис�
 t 'R1a the same page under a plain title: the captcha image decides' 'true robot' "$(a "$LIB" "$TMP/ru-notitle.html" "$RUU")"
 sed 's|alt="Капча"|alt=""|' "$TMP/ru-notitle.html" > "$TMP/ru-noimg.html"
 t 'R1b ...and with the image unnamed too: the checkbox words decide' 'true robot' "$(a "$LIB" "$TMP/ru-noimg.html" "$RUU")"
-t 'R1c the Russian title alone' true "$(c '<html><head><title>Проверка безопасности</title></head><body>x</body></html>')"
+t 'R1c the Cyrillic title alone' true "$(c '<html><head><title>Проверка безопасности</title></head><body>x</body></html>')"
 t 'R1d "Капча" in capitals in a title' true "$(c '<html><head><title>КАПЧА</title></head><body>x</body></html>')"
 t 'R1e a kcaptcha image by its src, with a box to answer in' true "$(c '<html><body><img src="/kcaptcha/index.php?sid=1"><input name="keystring"></body></html>')"
 t 'R1f "Введите символы с картинки"' true "$(c '<html><body><p>Введите символы с картинки</p><input name="c"></body></html>')"
@@ -170,7 +170,7 @@ t 'N1 the check words only inside a <script> string: not a challenge' false \
   "$(c '<html><head><title>Поиск по архиву</title><script>var i18n={"captcha":"Капча","check":"Проверка безопасности","h":"Подтвердите, что вы человек"}</script></head><body><h1>Поиск героев</h1><input name="q"><button>Найти</button></body></html>')"
 t 'N1b ...or inside a hidden element: not a challenge' false \
   "$(c '<html><body><div hidden><img alt="Капча"><p>Подтвердите, что вы человек</p></div><input name="q"></body></html>')"
-t 'N2 a Russian article that mentions captchas in its text: not a challenge' false \
+t 'N2 a Cyrillic article that mentions captchas in its text: not a challenge' false \
   "$(c '<html><head><title>Блог</title></head><body><article><h1>Зачем нужна капча</h1><p>Капча и проверка безопасности защищают формы от ботов.</p><input name="q"></article></body></html>' https://blog.example.test/kapcha)"
 t 'N2b a reCAPTCHA logo image is not a captcha image' false \
   "$(c '<html><body><img class="recaptcha-logo" src="https://www.gstatic.com/recaptcha/api2/logo_48.png"><input name="q"></body></html>')"

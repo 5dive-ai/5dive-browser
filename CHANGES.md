@@ -26,18 +26,18 @@ that file stays where it is.
 - Now the job's own words decide. A sort, filter or ranking ("cheapest", "newest", "nationwide", "under $50",
   «по дате», «самые ранние», «не дороже») gets the full three-point check. A value to report ("how many", "what
   is the price", «сколько», «цена») gets the answer point only. Neither: the agent stops as before. English and
-  Russian words. A job the hook cannot read still gets the full check.
+  Cyrillic words. A job the hook cannot read still gets the full check.
 - The 2026-11-28 bench is kept: of its 14 misses, the 13 in the archived task list all still get a check, 8 of
   the 9 sort/filter ones the full check; every bench prompt asks for an `ANSWER:` line, so every one is checked.
 - `FIVEDIVE_BROWSER_FINISH_CHECK=always` checks every page turn as before; `=0` turns it off. Set it in the
   agent's Claude Code settings: `"env": {"FIVEDIVE_BROWSER_FINISH_CHECK": "0"}` in `~/.claude/settings.json`,
   or, for a pack, the same key in its manifest's `config.env` (5dive CLI, DIVE-10026).
 
-### Fixed — a captcha on a Russian-language page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
-- The check detector knew English words only. A Russian-language archive site's own captcha ("Проверка
+### Fixed — a captcha on a Cyrillic-script page is seen, so the owner gets the solve-it button (DIVE-9927), 1.104.1
+- The check detector knew English words only. A Cyrillic-script archive site's own captcha ("Проверка
   безопасности", an image named «Капча», «Подтвердите, что вы человек») read as no check, so
   `connect-request --challenge` sent the owner nothing (box report 2081).
-- Russian check words now count, in the page title and on the screen: капча (title), проверка
+- Cyrillic check words now count, in the page title and on the screen: капча (title), проверка
   безопасности (title), подтвердите, что вы человек / не робот, я не робот, введите символы с
   картинки. A word in script data, a hidden element or an article's text still does not.
 - A site's own captcha image (an `<img>` named captcha, kcaptcha or капча, with a box or button
@@ -831,7 +831,7 @@ The dropshipping team run on 10-29 (DIVE-6902) needed 6 root steps, all from the
 
 lodar on a self-hosted box, 10-29: the Keyboard button did nothing, and the page did not look like the 5dive.ai hosted viewer.
 
-- **Same layout as the hosted viewer** (shelld's `viewerPage`): a bar on top with the site, one line of help, **Type** and **Paste**, the box's screen under it. Russian when the phone asks for it. The phone fit (DIVE-6646) now sizes the window to the area under the bar.
+- **Same layout as the hosted viewer** (shelld's `viewerPage`): a bar on top with the site, one line of help, **Type** and **Paste**, the box's screen under it. ru when the phone asks for it. The phone fit (DIVE-6646) now sizes the window to the area under the bar.
 - **Type opens a visible field in the bar; Send delivers what was typed**, the way the hosted page does it. The old button focused a 1x1 input off the page and forwarded each keystroke: Gboard's word composition came out doubled ("hhehelhellhello"), its Backspace never arrived, and some phones never raised the keyboard for it. Latin-1 text goes by the box clipboard and Ctrl+V, emptied after 2 s; other text as Unicode keys.
 - **Paste** sends the phone's clipboard at once, or opens the field when the phone will not share it.
 - With the field open, Type hides so Paste still fits a phone-wide bar (the hosted page cuts it off; same fix owed there).
