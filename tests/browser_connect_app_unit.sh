@@ -21,6 +21,10 @@
 #      in its app chat, the link on the server's own address (shelld holds the
 #      bind); an encrypted chat (409 e2e_required) hands the ask to the seat's chat
 #      plugin outbox to seal; a Telegram owner keeps Telegram; no token, no post
+#   T  DIVE-10003, a 5dive server: a take-over (handoff) with no Telegram owner goes
+#      to the app chat as "Take over <site>" (refused before); with both channels the
+#      ask goes where the owner wrote last (the dashboard's last-inbound stamp vs
+#      Telegram's lastInboundAt); Telegram newer, a tie, or no stamp: Telegram as before
 # Run unprivileged: every seam is honoured only without root.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -354,6 +358,73 @@ out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
 t  "H9 no box token: nothing to the app" "69 0" "$rc $(posts | wc -l)"
 tc "H9 ... the old words" "has no paired Telegram channel" "$out"
 export FIVEDIVE_CONNECTORD_ENV="$TMP/connectord.env"
+
+# ---- T: DIVE-10003, the take-over and the chat in use, on a 5dive server ----------------
+BASE10003=54e6e48   # 5dive-browser main before DIVE-10003
+tg_owner() {
+  mkdir -p "$TMP/home/.claude/channels/telegram"
+  printf '{"allowFrom":["1234567890"],"owners":["1234567890"]}\n' >"$TMP/home/.claude/channels/telegram/access.json"
+  printf 'TELEGRAM_BOT_TOKEN=000:fake\n' >"$TMP/connectors/telegram-$WHO.env"
+}
+said() {  # <app seconds ago | -> <telegram seconds ago | ->: when the owner last wrote in each
+  local now; now=$(date +%s)
+  mkdir -p "$TMP/home/.claude/channels/dashboard" "$TMP/home/.claude/channels/telegram"
+  rm -f "$TMP/home/.claude/channels/dashboard/last-inbound" "$TMP/home/.claude/channels/telegram/silence.json"
+  [[ "$1" == - ]] || printf '%s\n' "$((now - $1))" >"$TMP/home/.claude/channels/dashboard/last-inbound"
+  [[ "$2" == - ]] || printf '{"lastInboundAt":%s,"lastInboundChatId":"1234567890"}\n' "$((now - $2))" >"$TMP/home/.claude/channels/telegram/silence.json"
+}
+# T1: gap 4, a take-over on a server with no Telegram: the app chat gets it.
+reset; rm -rf "$TMP/home/.claude"
+out=$(priv handoff booking.com "post the draft" 2>&1); rc=$?
+t  "T1 a take-over, no Telegram owner: asked, not refused" 0 "$rc"
+tc "T1 ... and says the owner was asked in the app chat" "asked the owner in your chat in the 5dive app" "$out"
+t  "T1 one message to the app chat" 1 "$(posts | wc -l)"
+B=$(post_body)
+tc "T1 ... asking them to take over" "$WHO is working in booking.com and needs you to take over" "$(jq -r .body <<<"$B")"
+tc "T1 ... saying what for" "What for: post the draft" "$(jq -r .body <<<"$B")"
+tn "T1 ... no link in the text" "https://" "$(jq -r .body <<<"$B")"
+t  "T1 the button is Take over, on the server's own address" "Take over booking.com https://box.example.5dive.ai/browser/viewer/booking.com/$AAAA" "$(jq -r '"\(.metadata.link.label) \(.metadata.link.url)"' <<<"$B")"
+t  "T1 ... with Done and Not now" "Done|Not now" "$(jq -r '[.metadata.question.options[].label] | join("|")' <<<"$B")"
+out=$("$BROWSER" connect-done booking.com 2>&1); rc=$?
+t  "T2 Done hands the window back" 0 "$rc"
+tc "T2 ... in take-over words" "the owner is finished in booking.com: the window is back in your hands" "$out"
+# T3: gap 5, both channels, the owner wrote in the app last: the app chat, not Telegram.
+reset; tg_owner; said 30 600
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "T3 both channels, the app spoken in last: the app chat" "0 1" "$rc $(posts | wc -l)"
+t  "T3 ... and no Telegram message" 0 "$(grep -c '/tg/' "$TMP/api.log")"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+# T4: the same, as a take-over.
+reset; said 30 600
+out=$(priv handoff booking.com "post the draft" 2>&1); rc=$?
+t  "T4 a take-over while the owner is in the app: the app chat" "0 1 0" "$rc $(posts | wc -l) $(grep -c '/tg/' "$TMP/api.log")"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+# T5-T7: negative controls, Telegram unchanged: Telegram spoken in last, a tie, no app stamp.
+reset; said 600 30
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "T5 Telegram spoken in last: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
+tc "T5 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
+reset; said 60 60
+out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+t  "T6 a tie: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
+reset; said - 600
+out=$(priv handoff booking.com "post the draft" 2>&1); rc=$?
+t  "T7 no app stamp: a take-over still goes to Telegram" "0 0" "$rc $(posts | wc -l)"
+tc "T7 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
+# T8: the pre-fix tree on the same fixtures: refused with no Telegram, Telegram with both.
+if git cat-file -e "$BASE10003:browser/bin/browser" 2>/dev/null; then
+  git show "$BASE10003:browser/bin/browser" >"$TMP/browser-10003"; chmod +x "$TMP/browser-10003"
+  reset; rm -rf "$TMP/home/.claude" "$TMP/connectors/telegram-$WHO.env"
+  out=$(printf '%s\0' handoff booking.com "post the draft" | FIVEDIVE_BROWSER_CONNECT_PRIV="$TMP/browser-10003" "$TMP/browser-10003" _connect 2>&1); rc=$?
+  t  "T8 negative control: the pre-fix tree refuses the take-over" "69 0" "$rc $(posts | wc -l)"
+  tc "T8 ... for want of Telegram" "has no paired Telegram channel" "$out"
+  reset; tg_owner; said 30 600
+  out=$(FIVEDIVE_BROWSER_CONNECT_PRIV="$TMP/browser-10003" "$TMP/browser-10003" connect-request booking.com 2>&1); rc=$?
+  t  "T8 negative control: the pre-fix tree sends to Telegram while the owner is in the app" "0 0" "$rc $(posts | wc -l)"
+else
+  echo "skip: T8 (base $BASE10003 not in this checkout)"
+fi
+rm -rf "$TMP/home/.claude" "$TMP/connectors/telegram-$WHO.env"
 export FIVEDIVE_PROVISIONING_ENV="$TMP/no-provisioning.env" FIVEDIVE_SHELLD_URL="http://127.0.0.1:9" FIVEDIVE_CHAT_ONLY_MARK="$TMP/chat-only"
 unset FIVEDIVE_API_BASE_FILE
 # The pre-fix tree on the linked fixture: nothing reaches the app.

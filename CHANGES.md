@@ -8,6 +8,17 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.108.0
+- A take-over (`5dive browser handoff <site>`) on a 5dive server with no Telegram owner was refused
+  ("has no paired Telegram channel"). It now goes to the agent's app chat like a Connect ask: one
+  message, a "Take over <site>" button onto the same window the agent drives, Done and Not now.
+  Done hands the window back with take-over words (`connect-done <site>`).
+- A seat with both a Telegram owner and the app sent every Connect and take-over to Telegram, even
+  while the owner was writing in the app. It now goes where the owner wrote last: the dashboard
+  plugin's `last-inbound` stamp (dashboard 0.5.49) newer than Telegram's `lastInboundAt`. Telegram
+  newer, a tie, or no stamp (an older dashboard): Telegram, as before.
+- Harness: the connect-app unit, arms T1-T8 (T8 runs the pre-fix tree on the same fixtures).
+
 ### Changed — the finish check fires only when the job asks for a sort, a filter or a value (DIVE-10026), 1.107.0
 - It used to send the agent back after every turn that drove a page. Browsing with nothing to check (reading an
   archive catalogue, opening a page to look at it) cost an extra round and sometimes a second message to the
