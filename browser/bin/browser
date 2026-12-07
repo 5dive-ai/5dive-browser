@@ -9294,30 +9294,47 @@ _act_grant_bind() {  # <id>
 # the page before the step — recipients, subject, first line; payee, amount; the
 # post; the item — not the button's label. A page that showed none is SAID to have
 # shown none: the label is never passed off as one.
-_owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <args-json|null> <verb> <flag>
-  local site="$1" hash="$2" steps="$3" errf="$4" page="$5" shot="$6" args="$7" me="$8" flag="$9"
+_owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <args-json|null> <verb> <flag> [<page title>]
+  local site="$1" hash="$2" steps="$3" errf="$4" page="$5" shot="$6" args="$7" me="$8" flag="$9" title="${10:-}"
   local why; why=$(grep -o '5dive-needs-owner: {.*}' "$errf" | tail -1 | sed 's/^5dive-needs-owner: //')
   [[ -n "$why" ]] || why='{}'
   _ASK_CLS=$(jq -r '.cls // "act"' <<<"$why"); _ASK_LABEL=$(jq -r '.label // ""' <<<"$why"); _ASK_STEP=$(jq -r '.step // "?"' <<<"$why")
   _ASK_PAYLOAD=$(jq -c '.payload | if type == "object" then . else {} end' <<<"$why" 2>/dev/null) || _ASK_PAYLOAD='{}'
   local pline; pline="$(_payload_line "$_ASK_PAYLOAD")"
+  # DIVE-10009: a page that showed nothing is asked with what the act itself typed,
+  # labelled as that. An act only: a run's --args are shown already.
+  _ASK_TYPED=null
+  if [[ -z "$pline" && "$args" == null ]]; then
+    _ASK_TYPED="$(_ask_typed "$steps" "$why" "$_ASK_LABEL" "$title" "$page")" || _ASK_TYPED=null
+    [[ -n "$_ASK_TYPED" ]] || _ASK_TYPED=null
+  fi
   local verb; case "$_ASK_CLS" in pay) verb="pay or place an order" ;; publish) verb="post or publish" ;; send) verb="send a message" ;; delete) verb="delete something" ;; *) verb="do something only the owner can allow" ;; esac
-  _ASK_ID=""; local ad=""
+  _ASK_ID=""; _ASK_REUSED=""; local ad=""
   if ad="$(_approval_dir)" && mkdir -p "$ad" && chmod 700 "$ad"; then
-    _ASK_ID="$(_seat)-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-    jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
-         --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
-         --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" \
-         '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
-          + (if $args == null then {} else {args:$args} end)' \
-         > "$ad/$_ASK_ID.json" || _ASK_ID=""
+    _ASK_REUSED="$(_ask_pending_same "$ad" "$site" "$hash" "$_ASK_STEP" "$page" "$_ASK_CLS" "$_ASK_PAYLOAD" "$_ASK_TYPED")"
+    if [[ -n "$_ASK_REUSED" ]]; then
+      _ASK_ID="$_ASK_REUSED"
+    else
+      _ASK_ID="$(_seat)-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+      jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
+           --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
+           --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
+           '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
+            + (if $args == null then {} else {args:$args} end)
+            + (if $ty == null then {} else {typed:$ty} end)' \
+           > "$ad/$_ASK_ID.json" || _ASK_ID=""
+    fi
   fi
   printf '%s: STOPPED before step %s — it would %s ("%s") on %s. That is the owner'"'"'s call, not the agent'"'"'s.\n' "$PROG" "$_ASK_STEP" "$verb" "$_ASK_LABEL" "$(_site_base "$site")" >&2
   # DIVE-9520: an approved step whose page no longer shows what the owner said yes to.
   local chg; chg=$(jq -r '.changed // ""' <<<"$why" 2>/dev/null)
   [[ -n "$chg" ]] && printf '  The page changed since the owner said yes (%s), so that yes does not cover it. This is a new ask.\n' "$chg" >&2
   local what; what=": $pline"
-  [[ -n "$pline" ]] || what=" — the page did not show what it will ${_ASK_CLS/publish/post}; see the screenshot"
+  if [[ -z "$pline" ]]; then
+    what=" — the page did not show what it will ${_ASK_CLS/publish/post}"
+    [[ "$_ASK_TYPED" != null ]] && what+="; $(_typed_line "$_ASK_TYPED")"
+    what+="; see the screenshot"
+  fi
   if [[ -n "$shot" ]]; then
     printf '  Ask the owner, with the screenshot: "I am about to %s on %s%s. OK?"\n' "$verb" "$(_site_base "$site")" "$what" >&2
     [[ -s "$shot" ]] && printf '  screenshot: %s (the page right before that step)\n' "$shot" >&2
@@ -9326,9 +9343,104 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
   fi
   if [[ -n "$_ASK_ID" ]]; then
     printf '  When the owner says yes: sudo 5dive browser approve %s   — then re-run this exact %s with %s=%s\n' "$_ASK_ID" "$me" "$flag" "$_ASK_ID" >&2
-    _owner_ask_deliver "$ad/$_ASK_ID.json"
+    if [[ -n "$_ASK_REUSED" ]]; then
+      _owner_ask_again "$ad/$_ASK_ID.json"
+    else
+      _owner_ask_deliver "$ad/$_ASK_ID.json"
+    fi
   else
     printf '  (the ask could not be recorded for an approval id on this seat; nothing was approved)\n' >&2
+  fi
+}
+
+# EVERY RETRY WAS A NEW ASK (DIVE-10009, box report 2201). Each stop minted a fresh
+# id and sent it again: the owner got 3 identical instagram.com asks in 43 s, and
+# the same contact-form send twice (steps 9 and 7, the same page and first line).
+# So before minting, a PENDING ask of this seat for the same thing is the answer:
+#   the same site, steps (the act hash) and step, the page showing the same — the
+#   same act stopped again (a page that now shows another amount is a new ask); or
+#   the same page, kind and what the owner would read (the page's payload, or the
+#   agent's typed text) — the same send reached another way. A page that showed
+#   nothing and an act that typed nothing do not match this way: two different
+#   buttons on one page would look alike.
+# Pending is: not granted (a granted one is re-run with --approved) and not past
+# the owner's window (APPROVAL_TTL, the CLI's OWNER_ASK_TTL). An expired match is
+# replaced: its file goes, so one live ask stands for it. Prints the id, newest first.
+_ask_pending_same() {  # <dir> <site> <hash> <step> <page> <cls> <payload-json> <typed-json|null>
+  local ad="$1" f id at m now best="" best_at=-1; now=$(date +%s)
+  for f in "$ad"/*.json; do
+    [[ -f "$f" && ! -L "$f" ]] || continue
+    id="$(basename "$f" .json)"
+    [[ "$id" =~ ^[a-z0-9._-]+-[0-9a-f]{12}$ ]] || continue
+    m=$(jq -r --arg seat "$(_seat)" --arg site "$2" --arg h "$3" --arg step "$4" --arg page "$5" --arg cls "$6" \
+          --argjson pl "$7" --argjson ty "$8" '
+      def fields: if type == "object" and (.fields | type) == "array" then (.fields | map({field, text})) else null end;
+      if .seat != $seat then "n"
+      elif .site == $site and .hash == $h and ((.step // "") | tostring) == $step and ((.payload // {}) == $pl) then "y"
+      elif $page != "" and .page == $page and .class == $cls and ((.payload // {}) == $pl) and ((.typed | fields) == ($ty | fields))
+           and ($pl != {} or ($ty | fields) != null) then "y"
+      else "n" end' "$f" 2>/dev/null)
+    [[ "$m" == y ]] || continue
+    [[ -e "$ad/$id.granted" ]] && continue
+    at=$(jq -r '.asked_at // 0 | floor' "$f" 2>/dev/null)
+    [[ "$at" =~ ^[0-9]+$ ]] || at=0
+    if (( at + APPROVAL_TTL > now )); then
+      (( at > best_at )) && { best="$id"; best_at="$at"; }
+    else
+      rm -f -- "$f"
+    fi
+  done
+  [[ -n "$best" ]] && printf '%s\n' "$best"
+  return 0
+}
+
+# WHAT THE AGENT TYPED (DIVE-10009). 6 of 9 asks on the box carried payload {}, and
+# the owner read only "the page did not show what it will post". So an act's ask
+# carries the text its own fill/type steps put in fields before the stop, by field,
+# with the button, the page title and address: `typed`, beside `payload` and never
+# in it, said as what the agent typed. Bounded (4 fields, 160 characters each).
+# Never a password: not a saved login, not a field the executor read as a password
+# or card/one-time code (typed_ok lists the steps it read as plain), and not a
+# selector that names one. Prints JSON, or nothing when nothing was typed.
+ASK_TYPED_SECRET_RE='pass(word|wd|code|phrase)?|pwd|passwort|contrase|mot de passe|senha|пароль|パスワード|密码|secret|otp|2fa|one.?time|cvc|cvv|card.?num|cc-|security.?code|(^|[^a-z])pin([^a-z]|$)'
+_ask_typed() {  # <steps> <why> <label> <title> <page>
+  jq -c --argjson why "$2" --arg label "$3" --arg title "$4" --arg page "$5" --arg re "$ASK_TYPED_SECRET_RE" '
+    def c($n): tostring | gsub("[\\p{Cc}\\p{Cf}]"; " ") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "")
+      | if length > $n then .[0:$n] + "…" else . end;
+    (($why.step // 0) | tonumber? // 0) as $stop
+    | ($why.typed_ok | if type == "array" then . else null end) as $ok
+    | [ to_entries[] | (.key + 1) as $n | .value | select(type == "object")
+        | select((.op == "fill" or .op == "type") and (has("saved") | not) and ((.value // "") | tostring | length > 0))
+        | select($n < $stop and ($ok == null or ($ok | index($n)) != null))
+        | ((.selector // "") | tostring) as $sel
+        | select($sel | test($re; "i") | not)
+        | {step: $n,
+           field: (if ($sel | startswith("ref=")) then ($sel | ltrimstr("ref=") | split(">>") | last | sub("^[^/]*/"; "") | sub("#[0-9]+$"; ""))
+                   elif $sel == "" then "the focused field" else $sel end | c(60)),
+           text: (.value | c(160))} ] as $f
+    | if ($f | length) == 0 then empty else
+        {fields: $f[:4], button: ($label | c(80)), title: ($title | c(120)), page: ($page | c(200))}
+        | with_entries(select(.value != "")) end' <<<"$1" 2>/dev/null
+}
+_typed_line() {  # <typed-json> -> one line, said as what the agent typed
+  jq -r '"what the agent typed (not read off the page): "
+    + ([.fields[] | "\(.field) \"\(.text)\""] | join(" · "))
+    + (if .title then " (page \"\(.title)\"" + (if .page then " at \(.page)" else "" end) + ")"
+       elif .page then " (at \(.page))" else "" end)' <<<"$1" 2>/dev/null
+}
+
+# The same ask again (DIVE-10009): nothing is sent; the agent is told it is the
+# ask already standing, and how it reaches the owner if it never did.
+_owner_ask_again() {  # <request-file>
+  local at; at=$(jq -r '.owner_asked_at // empty' "$1" 2>/dev/null)
+  if [[ "$at" =~ ^[0-9]+$ ]]; then
+    printf '  This is the ask already sent to the owner at %s (the same act, stopped again). It was not sent again: wait for their answer.\n' \
+      "$(date -u -d "@$at" +%H:%MZ 2>/dev/null)" >&2
+  else
+    printf '  This is the ask already standing (the same act, stopped again). Nothing new was asked. If it is not on your row yet:
+    5dive task need <your row> --type=approval --browser-ask=%s --ask="<what you will pay or send, and to whom>?"
+  The owner approves by pressing Approve (or Yes) on the card. A typed yes in chat does not approve.
+' "$(basename "$1" .json)" >&2
   fi
 }
 
@@ -10046,13 +10158,15 @@ cmd_act() {
   title=$(jq -r '.title // ""' "$stage/after.json" 2>/dev/null)
 
   if (( drc == E_NEEDS_OWNER )); then
-    _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved"
+    _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved" "$title"
     if (( json )); then
       jq -nc --arg id "$_ASK_ID" --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$final" --arg o "$out" \
         --argjson pl "$_ASK_PAYLOAD" \
-        --argjson dl "$dls" \
+        --argjson dl "$dls" --argjson ty "${_ASK_TYPED:-null}" --arg again "$_ASK_REUSED" \
         '{verdict:"needs_owner", approval:$id, class:$cls, label:$label, payload:$pl, step:($step|tonumber? // $step), page:$page, artifacts:$o}
-         + (if ($dl|length) > 0 then {downloads:$dl} else {} end)'
+         + (if ($dl|length) > 0 then {downloads:$dl} else {} end)
+         + (if $ty != null then {typed:$ty} else {} end)
+         + (if $again != "" then {asked_before:true} else {} end)'
     else
       _act_downloads_say
     fi
@@ -11396,6 +11510,7 @@ cmd_approve() {
   jq -r --arg pl "${pl:-(the page did not show it — look at the screenshot)}" \
      '"\(.seat) wants to \(.class) on \(.site): \($pl) (step \(.step) of \(.steps|length); button \"\(.label)\")"
          + (if .args then "\n  with: " + (.args | to_entries | map("--\(.key)=\(.value|@json)") | join(" ")) else "" end)
+         + (if (.typed.fields | type) == "array" then "\n  what the agent typed (not read off the page): " + (.typed.fields | map("\(.field) \"\(.text)\"") | join(" · ")) else "" end)
          + (if (.page // "") != "" then "\n  page: \(.page)" else "" end)
          + (if (.screenshot // "") != "" then "\n  screenshot: \(.screenshot)" else "" end)' "$req"
   if (( deny )); then rm -f -- "${req:?}"; printf 'denied: %s\n' "$id"; return 0; fi
