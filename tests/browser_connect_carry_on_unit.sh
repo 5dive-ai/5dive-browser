@@ -21,7 +21,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
 BROWSER="$ROOT/browser/bin/browser"
-BASE=5a8d5be   # 5dive-browser main before DIVE-10015
+BASE=38fbba5   # 5dive-browser main before DIVE-10015
 TMP=$(mktemp -d)
 trap 'rc=$?; [[ -n "${API_PID:-}" ]] && kill "$API_PID" 2>/dev/null; rm -rf "$TMP"; echo "HARNESS-RC=$rc"' EXIT
 

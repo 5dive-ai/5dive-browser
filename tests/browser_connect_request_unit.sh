@@ -505,20 +505,20 @@ out=$(FIVEDIVE_BROWSER_CONNECT_PRIV="$MUTE" "$MUTE" connect-request futuretools.
 t  "E1m MUTANT (marker only): the waiting Turnstile reads as no check and nobody is asked, so E1 grades the fix" "69 0" "$rc $(grep -c sendMessage "$TMP/stub.log")"
 reset; rm -rf "$TMP/req"/* "$TMP/ctl.art"
 
-# ---- RU: a captcha on a Russian-language page (DIVE-9927, report 2081) ---------------
-# a Russian-language archive site's own point-click captcha: title "Проверка безопасности", an img
+# ---- RU: a captcha on a Cyrillic-script page (DIVE-9927, report 2081) ---------------
+# a Cyrillic-script archive site's own point-click captcha: title "Проверка безопасности", an img
 # named "Капча", "Подтвердите, что вы человек", "Отправить". The look read it as no
 # check, refused at "saw no check on it", and the owner got nothing.
 RUFX="$ROOT/tests/fixtures/dive-9927/ru-site-check.html"; RUPAGE="$PAGE"  # the harness's connected site stands in for the reported one
 reset; rm -rf "$TMP/req"/*; cp "$RUFX" "$TMP/ctl.snapdoc"; printf '%s' 'Проверка безопасности' >"$TMP/ctl.snaptitle"
 out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" --reason="captcha" 2>&1); rc=$?
-t  "RU1 the Russian check page is a check: the ask goes out, 1 owner message" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+t  "RU1 the ru check page is a check: the ask goes out, 1 owner message" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
 tc "RU1 ... in captcha words" "is stuck on a captcha" "$(jq -r 'select(.path|test("sendMessage")) | .form.text' "$TMP/stub.log")"
 tn "RU1 ... and never the no-check refusal" "saw no check on it" "$out"
 # the title alone decides (CHALLENGE_TITLE_MARKER), and the page alone does (lib/page-check.cjs)
 reset; rm -rf "$TMP/req"/*; printf '<html><body>x</body></html>' >"$TMP/ctl.snapdoc"; printf '%s' 'Проверка безопасности' >"$TMP/ctl.snaptitle"
 out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" 2>&1); rc=$?
-t  "RU2 the Russian title alone is a check: sent" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
+t  "RU2 the Cyrillic title alone is a check: sent" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
 reset; rm -rf "$TMP/req"/*; sed 's|<title>Проверка безопасности</title>|<title>Поиск по архиву</title>|; s|<h1>Проверка безопасности</h1>||' "$RUFX" >"$TMP/ctl.snapdoc"; printf '%s' 'Поиск по архиву' >"$TMP/ctl.snaptitle"
 out=$("$BROWSER" connect-request futuretools.io --challenge --url="$RUPAGE" 2>&1); rc=$?
 t  "RU3 the captcha image and its words under a plain title are a check: sent" "0 1" "$rc $(grep -c sendMessage "$TMP/stub.log")"
@@ -805,7 +805,7 @@ out=$("$BROWSER" login-ask github.com 2>&1)
 t  "LA8 an ask 8 days ago: Sign in once first again" '"Sign in once (recommended)"' "$(lkb '.inline_keyboard[0][0].text')"
 t  "LA8 ...and the stale line is dropped from the record" "1" "$(grep -c '^github.com ' "$TMP/req/login-asks")"
 
-# The owner's language: Russian when their Telegram is.
+# The owner's language: ru when their Telegram is.
 LANGF="$TMP/home/.claude/channels/telegram/lite-lang"
 printf 'ru\n' >"$LANGF"
 lareset

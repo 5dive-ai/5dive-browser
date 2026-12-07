@@ -29,7 +29,7 @@ const { visibleText, visibleMarkup, visibleInputs, attrsOf } = require('./google
 const CHALLENGE_TITLE = /(captcha|prove your humanity|are you a robot|just a moment|verify you are human|attention required|security check|performing security verification)/i;
 // Phrases only a check itself says, never a product page describing its features.
 const CHALLENGE_TEXT = /\b(verify you are (?:a )?human|i'?m not a robot|prove your humanity|unusual traffic from your|checking (?:if the site connection is secure|your browser)|performing security verification|complete the security check)\b/;
-// RUSSIAN CHECK WORDS (DIVE-9927). A Russian-language archive site's own point-click captcha
+// CYRILLIC CHECK WORDS (DIVE-9927). A Cyrillic-script archive site's own point-click captcha
 // ("Проверка безопасности", an image named «Капча», «Подтвердите, что вы
 // человек») read as no check, so connect-request --challenge refused to send
 // its owner anything. JS \b is ASCII-only even with the u flag, so a Cyrillic

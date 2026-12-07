@@ -232,7 +232,7 @@ for (const [name, steps, want] of PHONE) {
 
 // L: language, and the connection's edges.
 {
-  t('L1 a Russian browser gets the Russian bar', TEXT.ru, pickText(['ru-RU', 'en']));
+  t('L1 a ru browser gets the ru bar', TEXT.ru, pickText(['ru-RU', 'en']));
   t('L1 ... an unknown language gets English', TEXT.en, pickText(['de-DE']));
   const doc = barDoc(), rfb = fakeRfb();
   const bar = wireBar(doc, rfb, TEXT.ru, { readText: async () => '' });
