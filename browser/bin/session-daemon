@@ -1393,6 +1393,7 @@ async function planRequest(ctx, req, send, end) {
   // expensive direction is claiming nothing ran when something did — that is the
   // blind retry that double-posts.
   let stepsRun = 0, signedIn = false, needsOwner = null, retry = null, at = -1, lastOp = null;
+  const typedOk = [];   // DIVE-10009: steps that typed into a field that is no password
   const stepMs = stepLimit(req);
   let page;
   // The act's own URL picks the window (DIVE-6392): the popup an earlier act left
@@ -1501,6 +1502,8 @@ async function planRequest(ctx, req, send, end) {
       // no other (the page may have moved since the act began). Checked here,
       // not on the case lines, which older harnesses match byte for byte.
       if (s.op === 'fill' || s.op === 'type') savedHostCheck(page, s);
+      // DIVE-10009: a field typed into that is no password, by step, for the owner's ask.
+      if ((s.op === 'fill' || s.op === 'type') && !s.saved && req.guard && !req.approved && await aria.plainField(page, sel)) typedOk.push(i + 1);
       // DIVE-8241: a tab a saved value went into is one no page script reads.
       if ((s.op === 'fill' || s.op === 'type') && s.host) point.markSaved(page);
       // DIVE-7237: an act's upload carries the file's bytes, read by the caller
@@ -1580,7 +1583,7 @@ async function planRequest(ctx, req, send, end) {
     await sendDownloads(dl, send);
     return end(E_FAILED);
   }
-  if (needsOwner) send({ t: 'err', msg: aria.NEEDS_OWNER_PREFIX.trim() + ' ' + JSON.stringify(needsOwner) });
+  if (needsOwner) send({ t: 'err', msg: aria.NEEDS_OWNER_PREFIX.trim() + ' ' + JSON.stringify({ ...needsOwner, typed_ok: typedOk }) });
   page = await front.sync(lastOp, quiet);
   // A click whose page went quiet inside the popup wait has settled already.
   await sendReport(page, req, send, { watch, settled: front.settled });

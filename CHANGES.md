@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed — the owner clears a check, and the agent carries on in the browser they cleared (DIVE-10015), 1.108.1
+### Fixed — the owner clears a check, and the agent carries on in the browser they cleared (DIVE-10015), 1.109.1
 - An agent with no login for a site meets a picture check in its own public browser. The owner cleared it in the
   box's browser for that site, but the agent's next `act` on the same page went back to its own public browser,
   still on the check, in every tab (box report 2359).
@@ -17,6 +17,24 @@ that file stays where it is.
 - `connect-done` after the owner already pressed Done in the view says so and exits 0, instead of "nothing of
   yours waits". With no ask at all it is still refused.
 - A Connect ask no longer prints `err: unbound variable` to the agent.
+
+### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.109.0
+- Every stop of an act made a new ask and sent it again: the owner got three identical
+  instagram.com asks in 43 seconds, and the same contact-form send twice (box report 2201). A stop
+  now reuses this agent's ask that is still waiting (not answered, under 30 minutes old) for the
+  same act at the same step, or for the same page, kind and words. The agent is given the same id
+  and the owner is not messaged again. An expired ask is replaced, so only one is ever waiting.
+- 6 of 9 asks showed the owner only "the page did not show what it will post". When the page
+  shows nothing, the ask now carries what the act typed before the stop (by field, cut to 160
+  characters, at most 4 fields), the button, the page title and address, labelled "what the agent
+  typed", never as what the page showed. A password field, a card or one-time-code field, and a
+  saved login are never included.
+- Plain page reads stopped as a post or a send: a shipping choice "Japan Post (EMS, AVIA,
+  Surface)", a search form's "Submit", Instagram's "Post" menu link and a "Send us an email"
+  link. A link, tab, radio or list option is now never a post or a send (a link can still pay or
+  delete), "Submit" in a search form or a `method="get"` form is not a post, and "post" counts only
+  as the first word of a button ("Post", "Post now").
+
 
 ### Added — the app chat gets the take-over, and a Connect goes to the chat the owner is in (DIVE-10003), 1.108.0
 - A take-over (`5dive browser handoff <site>`) on a 5dive server with no Telegram owner was refused
