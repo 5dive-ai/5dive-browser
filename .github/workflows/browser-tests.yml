@@ -104,6 +104,10 @@ jobs:
       # a sandbox PATH, so the runner's own chrome, Xvfb and node are invisible.
       - name: setup stack harness
         run: bash tests/browser_setup_stack_unit.sh
+      # DIVE-10136: `meeting join` by link: which links, the AI name, the page states,
+      # the buttons never pressed, the media files; the verb with a fake runner. No Chrome.
+      - name: meeting harness
+        run: bash tests/browser_meeting_unit.sh
       # DIVE-7076: a page verb on a new site joins the default group that holds a
       # sign-in; a fake google-chrome records which profile each render ran in.
       - name: page-join harness

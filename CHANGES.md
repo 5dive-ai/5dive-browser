@@ -8,6 +8,28 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.110.0
+- `5dive browser meeting join <link> --name="Ana (AI notes for Marko)"` joins the call as a guest
+  in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
+  to join", Webex "join from browser"), in a fresh browser profile made for that call and
+  deleted after it. It never holds a login. Camera off and microphone muted, with a silent fake
+  mic and a black fake camera underneath. The shown name always says AI. `--at` joins later.
+- It waits up to 10 minutes in the host's lobby, then says it was not let in, and why when the
+  page says (a Workspace meeting that refuses guests, a wrong passcode).
+- The call's sound goes into a private sound server of its own and is written down by the box's
+  own whisper, 5 minutes at a time, local only: the audio never leaves the box. It leaves when
+  the meeting ends, when it is alone for 5 minutes, or on `meeting leave`, then wakes the agent
+  with the transcript.
+- `meeting status` says where it is and what the call costs the box (CPU and memory, average
+  and peak). One meeting at a time; only Zoom, Teams, Meet and Webex https links are accepted,
+  and a Zoom host's start link is refused. The link (and its passcode) is kept in a private file,
+  never on a command line other seats can read.
+- New skill `attend-meeting`: only links the owner gave, one meeting per ask, notes as summary,
+  decisions, to-dos and follow-ups that wait for the owner's go.
+- `5dive browser setup` also installs the sound server (pulseaudio, pulseaudio-utils), best
+  effort and outside the four browser steps.
+- Tests: `tests/browser_meeting_unit.sh`, and the setup harness grades the sound step.
+
 ### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.109.0
 - Every stop of an act made a new ask and sent it again: the owner got three identical
   instagram.com asks in 43 seconds, and the same contact-form send twice (box report 2201). A stop

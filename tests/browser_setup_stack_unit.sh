@@ -109,6 +109,7 @@ for p in "${pk[@]}"; do
   [[ "$p" == nodejs && -e "$BOX/.libnode-dev" ]] && { rc=100; continue; }
   case "$p" in
     xvfb) b=(Xvfb) ;; google-chrome-stable) b=(google-chrome-stable) ;; nodejs) b=() ;;
+    pulseaudio-utils) b=(parec) ;;   # DIVE-10136: the meeting sound step
     *) b=("$p") ;;
   esac
   for x in "${b[@]}"; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BOX/$x"; chmod +x "$BOX/$x"; done
@@ -134,7 +135,7 @@ fresh_box() {
   export BOX_DIR="$BOX" STACK_LOG="$TMP/stack.log"; : > "$STACK_LOG"
 }
 full_box() {  # everything a hosted VM has
-  for x in Xvfb google-chrome-stable x11vnc websockify; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BOX/$x"; chmod +x "$BOX/$x"; done
+  for x in Xvfb google-chrome-stable x11vnc websockify pulseaudio parec; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BOX/$x"; chmod +x "$BOX/$x"; done
   mk_node 22.11.0
   mkdir -p "$TMP/pkg/node_modules/playwright-core"
   printf '{\n  "name": "playwright-core",\n  "version": "%s"\n}\n' "$PIN" > "$TMP/pkg/node_modules/playwright-core/package.json"
@@ -166,6 +167,7 @@ fresh_box; setup_go
 t  'T1 fresh box: setup exits 0'                       0 "$RC"
 tc 'T1 ...names what it is about to install'           'installing what the browser needs and this box lacks: Xvfb (xvfb), chrome (google-chrome-stable), x11vnc, websockify (novnc), Node.js >= 20 (none), playwright-core' "$OUT"
 tc 'T1 ...apt installs exactly the three X packages'   'install xvfb x11vnc websockify' "$LOG"
+tc 'T1 ...and the meeting sound server in its own call (DIVE-10136)' 'install pulseaudio pulseaudio-utils' "$LOG"
 tc 'T1 ...chrome is Google'"'"'s deb, not the chromium snap shim' 'install google-chrome-stable' "$LOG"
 tn 'T1 ...and the fallback is never asked for'         'install chromium' "$LOG"
 tc 'T1 ...Google'"'"'s repo is signed and amd64'       'deb [arch=amd64 signed-by=/usr/share/keyrings/google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' "$(cat "$TMP/aproot/etc/apt/sources.list.d/google-chrome.list" 2>/dev/null)"
