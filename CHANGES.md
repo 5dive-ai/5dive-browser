@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — the owner clears a check, and the agent carries on in the browser they cleared (DIVE-10015), 1.109.1
+- An agent with no login for a site meets a picture check in its own public browser. The owner cleared it in the
+  box's browser for that site, but the agent's next `act` on the same page went back to its own public browser,
+  still on the check, in every tab (box report 2359).
+- The owner's Done now hands the agent the browser they cleared: its next `act` on that page carries on in the
+  box's browser for the site. The note and `connect-done` name it: `snapshot <site> <url>`, `act <site> …`.
+- `connect-done` after the owner already pressed Done in the view says so and exits 0, instead of "nothing of
+  yours waits". With no ask at all it is still refused.
+- A Connect ask no longer prints `err: unbound variable` to the agent.
+
 ### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.109.0
 - Every stop of an act made a new ask and sent it again: the owner got three identical
   instagram.com asks in 43 seconds, and the same contact-form send twice (box report 2201). A stop

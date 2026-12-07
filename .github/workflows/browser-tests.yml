@@ -148,6 +148,10 @@ jobs:
         run: bash tests/browser_connect_shell_unit.sh
       - name: connect-in-the-app-chat harness
         run: bash tests/browser_connect_app_unit.sh
+      # DIVE-10015: the owner's Done hands the agent the browser they cleared; connect-done
+      # after the view's Done; no stray shell error. The pre-fix tree is the control.
+      - name: connect carry-on harness
+        run: bash tests/browser_connect_carry_on_unit.sh
       # DIVE-7164: the way to the pay page is not a payment; one owner yes.
       - name: pay-check harness
         run: bash tests/browser_pay_checkout_unit.sh

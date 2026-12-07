@@ -11602,7 +11602,9 @@ _flow_site() {  # <url> -> the profile whose served browser is ON that page, rc 
     node "$_SELF_DIR/../lib/google-signin.cjs" --same-page "$url" "$want" 2>/dev/null || return 1
   fi
   _resolve_site "$site" >/dev/null
-  [[ -d "$_SITE_DIR" ]] && _daemon_live "$_SITE_DIR" || return 1
+  # DIVE-10015: a brokered profile sits in the box seat's 0700 store, which this
+  # seat cannot stat; its liveness is the rendezvous socket (_daemon_live).
+  { (( _SITE_BROKERED )) || [[ -d "$_SITE_DIR" ]]; } && _daemon_live "$_SITE_DIR" || return 1
   printf '%s\n' "$site"
 }
 
@@ -14073,12 +14075,39 @@ _connect_app_next_steps() {  # <site>
   printf 'Their Done or Not now comes back to you as a chat message. Then run: 5dive browser connect-done %s (it closes their view and gives you the verdict). Do not poll.\n' "$1"
 }
 
+# AN ASK THE OWNER ALREADY CLOSED IN THE VIEW (DIVE-10015, report 2359). Done
+# pressed inside the view closes an app ask there (_connect_view_done), and the
+# agent, told by the chat to run connect-done, was refused "nothing of yours
+# waits", which read like an error next to a note that said all was well. The
+# view's Done leaves this short record; connect-done reads it once and says so.
+CONNECT_APP_TOMB_TTL=7200
+_connect_app_tomb() {  # <seat> <site> <kind> <check> <status>
+  local rec; rec=$(_connect_app_rec "$1" "$2")
+  mkdir -p "${rec%/*}" 2>/dev/null && chmod 700 "${rec%/*}" 2>/dev/null || return 0
+  ( umask 077; printf 'seat=%s\nsite=%s\nkind=%s\nclosed=view\nclosed_at=%s\ncheck=%s\nstatus=%s\n' \
+      "$1" "$2" "$3" "$(date -u +%s)" "$4" "$(printf '%s' "$5" | tr -d '\000-\037\177')" > "$rec" ) 2>/dev/null || true
+}
+
 # Root: the asking seat closes its own app ask, after the owner's Done or Not now.
 _connect_app_done() {  # <caller> <site>
-  local caller="$1" site="$2" rec code kind out rc=0 st src chk
+  local caller="$1" site="$2" rec code kind out rc=0 st src chk at
   _valid_site "$site" || die "$E_USAGE" "'$site' is not a site"
   rec=$(_connect_app_rec "$caller" "$site")
   code=$(_connect_field "$rec" done) kind=$(_connect_field "$rec" kind)
+  if [[ ! "$code" =~ ^[0-9a-f]{48}$ && "$(_connect_field "$rec" closed)" == view ]]; then
+    at=$(_connect_field "$rec" closed_at); st=$(_connect_field "$rec" status); chk=$(_connect_field "$rec" check)
+    rm -f -- "$rec"
+    if [[ "$at" =~ ^[0-9]+$ ]] && (( $(date -u +%s) - at <= CONNECT_APP_TOMB_TTL )); then
+      if [[ "$kind" == challenge ]]; then
+        printf 'the owner already pressed Done in the view, so their view of %s is closed and the box'"'"'s %s browser is yours. %s\n' "$site" "$site" "${st:+$st.}"
+        [[ "$chk" == still ]] && printf 'A check is still on the page: say so once and stop; never try to solve it.\n'
+        printf 'The [browser challenge] message has what the page shows now. First check what already happened (did the step you were on go through?) so nothing is sent twice, then carry on in that browser: 5dive browser snapshot %s <the page>, then act %s … (not a bare URL).\n' "$site" "$site"
+      else
+        printf 'the owner already pressed Done in the view, so their view of %s is closed. The [browser connect] message has the verdict; carry on.\n' "$site"
+      fi
+      return 0
+    fi
+  fi
   [[ "$code" =~ ^[0-9a-f]{48}$ ]] || die "$E_USAGE" "nothing of yours waits on $site in the owner's app chat"
   out=$( CONNECT_APP_OK=1 _connect_done "$caller" "$code" app ) || rc=$?
   _connect_app_drop "$caller" "$site"
@@ -14089,7 +14118,7 @@ _connect_app_done() {  # <caller> <site>
     challenge)
       printf 'the owner'"'"'s view is closed and the %s browser is back in your hands. %s\n' "$site" "${st:+$st.}"
       [[ "$chk" == still ]] && printf 'A check is still on the page: say so once and stop; never try to solve it.\n'
-      printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page and carry on.\n' ;;
+      printf 'First check what already happened (did the step you were on go through?) so nothing is sent twice, then re-read the page in the box'"'"'s %s browser and carry on there: 5dive browser snapshot %s <the page>, then act %s … (not a bare URL).\n' "$site" "$site" "$site" ;;
     handoff)
       # DIVE-10003: a take-over from the app chat hands the same window back.
       printf 'the owner is finished in %s: the window is back in your hands, on the page they left. %s\n' "$site" "${st:+Status: $st.}"
@@ -14340,19 +14369,24 @@ _connect_serve_person() {  # <site> [--url=<page>]
 # unused). Sets CONNECT_LINK_PATH, CONNECT_LINK_EXP (epoch), CONNECT_LINK_HOST.
 _connect_view_link() {  # <site> [--url=<page>]
   local site="$1" err rc out path exp bind token host; shift
-  err=$(mktemp); trap 'rm -f "$err"' EXIT
   _connect_serve_person "$site" "$@"
 
+  # DIVE-10015: no EXIT trap here. A trap naming this function's local fired
+  # after the local was gone (this runs inside a caller's `$( … )`), so under
+  # set -u it printed "err: unbound variable" to the agent and leaked the file.
+  # The viewer's stderr is read once and the file removed at once.
   bind=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  err=$(mktemp)
   rc=0; out=$(_connect_as_box viewer "$site" "--bind=$bind" "--ttl=$CONNECT_VIEW_TTL" 2>"$err") || rc=$?
-  (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of $site: $(tail -1 "$err")"
+  local errtxt; errtxt=$(cat "$err" 2>/dev/null); rm -f -- "$err"
+  (( rc == 0 )) || die "$E_UNAVAILABLE" "could not open a view of $site: $(tail -1 <<<"$errtxt")"
   path=$(printf '%s\n' "$out" | grep -v '^$' | tail -1)
   if [[ ! "$path" =~ ^/browser/viewer/[A-Za-z0-9._-]{1,64}/[0-9a-f]{64}$ ]]; then
     _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
     die "$E_UNAVAILABLE" "the box returned an unusable viewer link; nothing was sent"
   fi
   # ONE CLOCK ORIGIN, the ticket's (same reason as the dashboard's route).
-  exp=$(sed -n 's/.*expires \([0-9-]*T[0-9:]*Z\).*/\1/p' "$err" | head -1)
+  exp=$(sed -n 's/.*expires \([0-9-]*T[0-9:]*Z\).*/\1/p' <<<"$errtxt" | head -1)
   exp=$(date -u -d "$exp" +%s 2>/dev/null || true)
   if [[ ! "$exp" =~ ^[0-9]+$ ]]; then
     _connect_as_box viewer-revoke "$site" >/dev/null 2>&1 || true
@@ -14426,6 +14460,27 @@ _connect_site_is_input() {  # <site>
   [[ "$(_kv "$PROFILE_ROOT/$BOX_SEAT/$1/.5dive-serve" drive 2>/dev/null)" == input ]]
 }
 
+# THE AGENT CARRIES ON IN THE BROWSER THE OWNER CLEARED (DIVE-10015, report 2359).
+# An agent with no login for the site met the check in its OWN public profile;
+# the owner cleared it in the box seat's <site> browser, which Done re-serves and
+# reads back. The agent's last-page crumb still named the public profile, so its
+# next `act <that url>` carried on there (_flow_site), on the captcha, in every
+# tab. Done now points that crumb at <site>: the agent's next act on the page
+# goes to the box's <site> browser (brokered, through the offer the serve
+# wrote), the one the look above read. A seat with its own <site> profile is
+# untouched: that profile IS the one the owner was shown. Root writes it AS the
+# seat, in the seat's own store, so a planted link cannot turn it into a root
+# write elsewhere.
+_connect_hand_back() {  # <seat> <site> <page>
+  local seat="$1" site="$2" page="$3" d
+  [[ "$seat" != "$BOX_SEAT" && "$page" =~ ^https?:// ]] && _valid_site "$site" && ! _is_public "$site" || return 0
+  d="$PROFILE_ROOT/$seat"
+  [[ -d "$d" && ! -L "$d" && ! -d "$d/$site" ]] || return 0
+  _as_seat "$seat" bash -c 'umask 077; f="$1/.5dive-last-page"; printf "%s\t%s\t%s\n" "$2" "$(date +%s)" "$3" > "$f.$$" && mv -f -- "$f.$$" "$f" || rm -f -- "$f.$$"' \
+    _ "$d" "$site" "$page" >/dev/null 2>&1 || true
+  return 0
+}
+
 _connect_done() {  # <caller> <code> <sender>
   local caller="$1" code="$2" sender="$3" site out rc
   _connect_claim "$caller" "$code" done "$sender"
@@ -14458,6 +14513,7 @@ _connect_done() {  # <caller> <code> <sender>
     else
       st="the view is closed; the browser did not restart for the agent, so its next command starts it (the cleared check is kept in the profile)"
     fi
+    _connect_hand_back "$caller" "$site" "$page"
     printf 'site=%s\nkind=challenge\nstatus_rc=0\ncheck=%s\ntitle=%s\npage=%s\nstatus=%s\n' \
       "$site" "$seen" "${LOOK_TITLE:-}" "${LOOK_PAGE:-}" "$st"
     return 0
@@ -14649,7 +14705,8 @@ _connect_view_done() {  # <caller> <site> <bind>
     note="[browser challenge] The owner tapped Done for $site. The box browser for $site is back in your hands. "
     if [[ -n "$st" ]]; then note+="What it shows now: $st. "; else note+="The box did not say what the page shows now. "; fi
     note+="Carry on with the task now, without asking them again: first check what already happened (did the step you were on go through?) so nothing is sent twice, "
-    note+="then re-read the page you were stopped on (5dive browser snapshot <that url>) and continue from that step. "
+    # DIVE-10015: name the profile, so the agent reads the browser the owner cleared.
+    note+="then re-read the page you were stopped on in the box's $site browser (5dive browser snapshot $site <that url>; act $site …, not a bare URL) and continue from that step. "
     note+="If a check is still on the page, say so once and stop; never try to solve it."
   else
     note="[browser connect] The owner finished logging in to $site. \`5dive browser status $site\` said: ${st:-nothing}"
@@ -14682,7 +14739,10 @@ _connect_view_done() {  # <caller> <site> <bind>
   fi
   _connect_view_chat "$seat" "$msgs" "$text" "$kb"
   [[ "$via" == shell ]] && _connect_shell_drop "$seat" "$site"
-  [[ "$via" == app ]] && _connect_app_drop "$seat" "$site"
+  if [[ "$via" == app ]]; then
+    _connect_app_drop "$seat" "$site"
+    _connect_app_tomb "$seat" "$site" "$kind" "$chk" "$st"
+  fi
   printf '%s' "$note" | "$SAVED_CLI" agent send "$who" --message-file=- >/dev/null 2>&1 \
     || printf 'browser: could not message %s; the view is closed and the verdict stands\n' "$who" >&2
   printf 'result=%s\n' "$result"
