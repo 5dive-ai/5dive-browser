@@ -6718,11 +6718,11 @@ RA34="$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/.read-artifacts"
 empties34() { find "$RA34" -mindepth 1 -maxdepth 1 -type d -empty 2>/dev/null | wc -l; }
 esc34() { if grep -q $'\x1b' <<<"$1"; then echo yes; else echo no; fi; }
 looks34() { jq -s '[.[] | select(.call == "waitForTimeout" and .kind == "extra" and .ms == 500)] | length' "$DREC"; }
-mkprofile slow34.test "$LIVE_DOM" >/dev/null
-dserve slow34.test DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow DPWGOTO_FAIL=/reset
+mkprofile page34.test "$LIVE_DOM" >/dev/null
+dserve page34.test DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow DPWGOTO_FAIL=/reset
 t  'T34k (precondition) the warm session is up' 0 "$RC"
 rm -rf "$TMP/t34k"
-dwarm "$BROWSER" read slow34.test "https://slow34.test/slow" --out="$TMP/t34k"
+dwarm "$BROWSER" read page34.test "https://page34.test/slow" --out="$TMP/t34k"
 t  'T34k a page still loading at the goto timeout is NOT READY (76), not unavailable (69)' 76 "$RC"
 [[ "$RC" == 76 ]] || printf 'T34k raw: rc=%s\nstdout: %s\nstderr: %s\n' "$RC" "$OUT" "$ERR"
 tc 'T34k ...it says so, and that this is what had loaded' 'this is what had loaded by then (partial: true)' "$ERR"
@@ -6730,17 +6730,17 @@ t  'T34k ...page.meta.json marks it partial' true "$(jq -r '.partial' "$TMP/t34k
 tc 'T34k ...and the html that had loaded is read' 'Its first paragraph had loaded.' "$(cat "$TMP/t34k/page.md" 2>/dev/null)"
 t  'T34k ...no colour codes reach the agent' no "$(esc34 "$OUT$ERR")"
 tn 'T34k ...nor the box-session catch-all' 'did not capture' "$ERR"
-dwarm "$BROWSER" read slow34.test "https://slow34.test/slow" "https://slow34.test/fine"
+dwarm "$BROWSER" read page34.test "https://page34.test/slow" "https://page34.test/fine"
 t  'T34k several pages: the slow one makes the call NOT READY (76)' 76 "$RC"
-tc 'T34k ...and is read as far as it got' 'Its first paragraph had loaded.' "$(awk '/^==> https:\/\/slow34.test\/slow <==/{on=1;next} /^==> /{on=0} on' <<<"$OUT")"
+tc 'T34k ...and is read as far as it got' 'Its first paragraph had loaded.' "$(awk '/^==> https:\/\/page34.test\/slow <==/{on=1;next} /^==> /{on=0} on' <<<"$OUT")"
 B34=$(empties34)
-dwarm "$BROWSER" read slow34.test "https://slow34.test/reset"
+dwarm "$BROWSER" read page34.test "https://page34.test/reset"
 t  'T34k a page that fails outright still fails the call (69)' 69 "$RC"
 tc 'T34k ...naming the browser'"'"'s reason in one line' 'net::ERR_CONNECTION_RESET' "$ERR"
 t  'T34k ...without colour codes' no "$(esc34 "$ERR")"
 tn 'T34k ...or the call log' 'Call log' "$ERR"
 t  'T34k ...and leaves no empty artifacts directory behind' "$B34" "$(empties34)"
-env PATH="$SPATH" "$BROWSER" serve slow34.test --stop >/dev/null 2>&1
+env PATH="$SPATH" "$BROWSER" serve page34.test --stop >/dev/null 2>&1
 
 # The stub's page clock runs on the waits the daemon asks for: the settle (1200), then
 # a look every 500 ms. DPWLATE_MS=4200 draws the page on the sixth look.
@@ -6771,11 +6771,11 @@ MUT34L="$TMP/t34l-mutant"; rm -rf "$MUT34L"; cp -r "$ROOT/browser" "$MUT34L"
 perl -0pi -e 's/n > 0 && emptyDocument\(html\)/false \/\* MUTANT (DIVE-10483 draw) \*\/ && emptyDocument(html)/' "$MUT34L/bin/session-daemon"
 t  'T34m (anchor) both mutations landed, the shipped daemon is untouched' 'yes yes no' \
    "$(grep -q 'MUTANT (DIVE-10483 slow)' "$MUT34K/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483 draw)' "$MUT34L/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483' "$DAEMONBIN" && echo yes || echo no)"
-mkprofile slowm34.test "$LIVE_DOM" >/dev/null
-dserve slowm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow
-dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" read slowm34.test "https://slowm34.test/slow"
+mkprofile pagem34.test "$LIVE_DOM" >/dev/null
+dserve pagem34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow
+dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" read pagem34.test "https://pagem34.test/slow"
 t  'T34m MUTANT slow: the timeout passed on as an error is 69 with nothing again' 69 "$RC"
-env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" serve slowm34.test --stop >/dev/null 2>&1
+env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" serve pagem34.test --stop >/dev/null 2>&1
 mkprofile drawm34.test "$LIVE_DOM" >/dev/null
 dserve drawm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=4200
 dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" "$BROWSER" read drawm34.test "https://drawm34.test/"
