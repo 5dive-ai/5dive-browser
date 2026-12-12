@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483), 1.109.2
+- A `read` through the served browser of a page whose DOMContentLoaded came after the 30 s step timeout exited 69
+  ("browser unavailable") with nothing, and printed Playwright's own error with its colour codes (box report 3016:
+  a national archive's Angular app with a 12.6 MB deferred bundle). It now comes back with what had loaded,
+  `partial: true`, exit 76 NOT READY. The goto gives up 8 s inside the page's 40 s bound so there is time to take it.
+- A read that met a served browser that had just started captured an app's empty `<body></body>`. After the settle,
+  a page with no text and nothing to act on is looked at again every 500 ms for up to 10 s
+  (`FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS`, `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS`). Still blank after that is
+  NOT READY, as before.
+- A read that fails leaves no empty artifacts directory behind, and a reason passed on from the browser is one
+  plain line.
+
 ### Fixed — the owner clears a check, and the agent carries on in the browser they cleared (DIVE-10015), 1.109.1
 - An agent with no login for a site meets a picture check in its own public browser. The owner cleared it in the
   box's browser for that site, but the agent's next `act` on the same page went back to its own public browser,

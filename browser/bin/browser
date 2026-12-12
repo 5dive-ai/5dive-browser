@@ -538,6 +538,7 @@ usage() {
                                       # page.html and page.meta.json. Never waits
                                       # past FIVEDIVE_BROWSER_READ_CAP_MS (30000) of
                                       # real time: what loaded by then, partial: true
+                                      # (exit 76 on a served browser)
   5dive browser links <site> <url> [--out=<dir>]
                                       # same evidence triple; print article links only
 
@@ -7980,6 +7981,10 @@ _READ_STAGE=""
 _read_cleanup() {
   local d="$_READ_STAGE"; _READ_STAGE=""
   case "$d" in /tmp/5dive-browser-read.*) rm -rf -- "$d" ;; esac
+  # A read that died before writing evidence leaves no empty artifacts directory
+  # behind (DIVE-10483): one looks like a read that ran. Only the one it made.
+  [[ -z "${_READ_RMDIR:-}" ]] || rmdir -- "$_READ_RMDIR" 2>/dev/null
+  _READ_RMDIR=""
   _shot_restore
   _lease_release
 }
@@ -8283,6 +8288,9 @@ _empty_capture() {  # _empty_capture <page.html> [<tree.json>] [<executor.json>]
 }
 
 _wait_for_ok() { [[ -n "$1" && ${#1} -le 500 && "$1" != *$'\n'* ]]; }
+# The first line of a reason, without terminal colour codes (DIVE-10483): the
+# served browser passed Playwright's own error on, escapes and call log and all.
+_plain_line() { sed -e 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | head -1; }
 
 # _ready_verdict <url> <wait-for> <wait-json|null> <page.html> [<tree.json>] [<partial>] [<capture>] [<executor.json>]
 # Prints the metadata fragment (partial / wait_for / loading_screen) on stdout and
@@ -8405,8 +8413,9 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   _PG_WARM=1
   _PG_GUARDED=1   # DIVE-7722: this verb runs _signin_guard on the page it reads
   _page_open "$site" "$url"
-  local dir="$_PG_DIR" chrome="$_PG_CHROME"
+  local dir="$_PG_DIR" chrome="$_PG_CHROME" asked="$out"
   out="$(_read_output_dir "$site" "$out" "$dir")" || exit $?
+  [[ -n "$asked" ]] || _READ_RMDIR="$out"
 
   _READ_STAGE="$(mktemp -d /tmp/5dive-browser-read.XXXXXXXX)" || die "$E_UNAVAILABLE" "cannot stage the page evidence"
   trap '_read_cleanup' EXIT
@@ -8414,7 +8423,7 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
 
   # One render, one source of truth. page.html is byte-for-byte stdout from this
   # invocation and every derived field below comes from that exact file.
-  local crc=0 capture=dump-dom partial=false waitj=null
+  local crc=0 capture=dump-dom partial=false waitj=null slow=""
   if (( _SITE_BROKERED )) || _daemon_live "$dir"; then
     capture=session-daemon
     local rj=""
@@ -8430,9 +8439,15 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
       if (( crc == 0 )) && [[ "$(jq -r '.pages[0].ok // false' <<<"$rj" 2>/dev/null)" == true ]]; then
         jq -r '.pages[0].html' <<<"$rj" > "$stage/page.html"
         _take_extracted "$rj" '.pages[0].extracted' "$stage"
+        # A page still loading at the goto's limit is what had loaded by then
+        # (DIVE-10483): partial, and NOT READY below, never 69 with nothing.
+        if [[ "$(jq -r '.pages[0].partial // false' <<<"$rj")" == true ]]; then
+          partial=true
+          slow="$(jq -r '.pages[0].note // "it was still loading"' <<<"$rj" | _plain_line)"
+        fi
       elif (( crc == 0 )); then
         crc=$E_UNAVAILABLE
-        printf '%s: %s\n' "$PROG" "$(jq -r '.pages[0].error // "the box session gave no answer for it"' <<<"$rj" 2>/dev/null)" >&2
+        printf '%s: %s\n' "$PROG" "$(jq -r '.pages[0].error // "the box session gave no answer for it"' <<<"$rj" 2>/dev/null | _plain_line)" >&2
       else
         crc=0; rj=""
       fi
@@ -8485,6 +8500,10 @@ _cmd_read_like() { # _cmd_read_like read|links <site> <url> [flags]
   _challenge_hint "$stage/page.html" "$url" "" "" "$site"
   local extra rrc=0
   extra=$(_ready_verdict "$url" "$wait_for" "$waitj" "$stage/page.html" "$stage/tree.json" "$partial" "$capture") || rrc=$?
+  if [[ -n "$slow" ]]; then
+    printf '%s: NOT READY — %s (partial: true). Its text is in page.md; read it again in a minute, or name what the loaded page has with --wait-for.\n' "$PROG" "$slow" >&2
+    rrc=$E_NOT_READY
+  fi
   _derive_capture "$stage" "$url" "$chrome" "$capture" "$extra"
 
   install -m 00600 "$stage/page.html" "$out/page.html" || die "$E_UNAVAILABLE" "cannot install page.html in $out"
@@ -8622,8 +8641,11 @@ _cmd_read_many() {  # _cmd_read_many <site> <full> <wait-ms> <url>...
         if [[ "$(jq -r --argjson k "$k" '.pages[$k].ok // false' <<<"$rj")" == true ]]; then
           jq -r --argjson k "$k" '.pages[$k].html' <<<"$rj" > "$stage/$k/page.html"
           _take_extracted "$rj" ".pages[$k].extracted" "$stage/$k"
+          # Still loading at the goto's limit (DIVE-10483): what loaded, NOT READY.
+          [[ "$(jq -r --argjson k "$k" '.pages[$k].partial // false' <<<"$rj")" != true ]] \
+            || jq -r --argjson k "$k" '.pages[$k].note // "it was still loading"' <<<"$rj" | _plain_line > "$stage/$k/slow"
         fi
-        [[ -s "$stage/$k/page.html" ]] || jq -r --argjson k "$k" '.pages[$k].error // "the box session gave no answer for it"' <<<"$rj" > "$stage/$k/error"
+        [[ -s "$stage/$k/page.html" ]] || jq -r --argjson k "$k" '.pages[$k].error // "the box session gave no answer for it"' <<<"$rj" | _plain_line > "$stage/$k/error"
       done
     else
       # A daemon started by an older release (no `read` op) or an input-mode
@@ -8691,7 +8713,12 @@ _read_many_one() {  # <page-stage> <url> <site> <chrome> <capture> <out-dir> <fu
   [[ ! -s "$pd/error" ]] || die "$E_UNAVAILABLE" "$url was not captured: $(head -c 300 "$pd/error"); no evidence files were written for it"
   _signin_guard "$pd/page.html"
   _challenge_hint "$pd/page.html" "$url" "" "" "$site"
-  extra=$(_ready_verdict "$url" "" null "$pd/page.html" "" false "$capture") || rrc=$?
+  local slow=false; [[ ! -s "$pd/slow" ]] || slow=true
+  extra=$(_ready_verdict "$url" "" null "$pd/page.html" "" "$slow" "$capture") || rrc=$?
+  if [[ "$slow" == true ]]; then
+    printf '%s: NOT READY — %s (partial: true). Its text is in page.md; read it again in a minute.\n' "$PROG" "$(cat -- "$pd/slow")" >&2
+    rrc=$E_NOT_READY
+  fi
   _derive_capture "$pd" "$url" "$chrome" "$capture" "$extra"
   local f
   for f in page.html page.meta.json page.md; do

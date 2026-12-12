@@ -4052,6 +4052,14 @@ const mkpage = (kind) => { let clock = 0, keydowns = 0, pendingLand = null;
       if (process.env.DPWGOTO_ABORT === 'late') { pendingLand = url; lastGoto = 'about:blank'; }
       if (process.env.DPWGOTO_ABORT === 'drop') lastGoto = 'about:blank';
       throw new Error(`page.goto: net::ERR_ABORTED at ${url}`); }
+    // DIVE-10483: DPWGOTO_SLOW, a url whose DOMContentLoaded never comes inside the
+    // goto's timeout (the tab is on it, part drawn); DPWGOTO_FAIL, one that fails
+    // outright. Both throw Playwright's own text: colour codes and a call log.
+    if (process.env.DPWGOTO_SLOW && url.includes(process.env.DPWGOTO_SLOW)) {
+      const e = new Error(`page.goto: Timeout 30000ms exceeded.\nCall log:\n  \x1b[2m- navigating to "${url}", waiting until "domcontentloaded"\x1b[22m\n`);
+      e.name = 'TimeoutError'; throw e; }
+    if (process.env.DPWGOTO_FAIL && url.includes(process.env.DPWGOTO_FAIL)) {
+      throw new Error(`\x1b[31mpage.goto: net::ERR_CONNECTION_RESET at ${url}\x1b[39m\nCall log:\n  \x1b[2m- navigating to "${url}"\x1b[22m\n`); }
     // DIVE-7646: a URL DPWFETCH names answers the goto too (a PDF the act lands on).
     if (process.env.DPWFETCH) { let m = {}; try { m = JSON.parse(fs.readFileSync(process.env.DPWFETCH, 'utf8')); } catch (e) { /* none */ }
       if (m[url]) return dfetch(url); } },
@@ -6694,6 +6702,85 @@ tc 'T34i ...and the page that answered is still read' 'hang34.test/fine' "$OUT"
 dwarm "$BROWSER" read hang34.test "https://hang34.test/fine"
 t  'T34i ...and the session is free for the next call' 0 "$RC"
 env PATH="$SPATH" "$BROWSER" serve hang34.test --stop >/dev/null 2>&1
+
+# --- T34k a slow page is read as far as it got, never 69 with nothing (DIVE-10483)
+# Box report 3016: `read https://www.epaveldas.lt/` on a served browser exited 69 in 33 s
+# with Playwright's raw timeout (colour codes and all) and an EMPTY artifacts directory
+# left behind: the goto's DOMContentLoaded never came inside 30 s, and the daemon's read
+# answered {ok:false}. What the tab held then is the answer, partial, NOT READY (76).
+# T34l: a read that met a browser that had just started captured an app's <body></body>;
+# a page that is still blank after the settle is looked at again until it draws.
+SLOW_HTML='<html><head><title>Archive</title></head><body><app-root><h1>The archive of documents</h1><p>Its first paragraph had loaded.</p></app-root><script src="main.js" defer></script></body></html>'
+BLANK_HTML='<html><head><title>Search</title><script src="main.js"></script></head><body><app-root></app-root></body></html>'
+DRAWN_HTML='<html><head><title>Search</title></head><body><app-root><main><h1>Search the archive</h1><p>Forty-one words of a drawn page.</p></main></app-root></body></html>'
+printf '%s' "$SLOW_HTML" > "$TMP/t34k.dom"; printf '%s' "$BLANK_HTML" > "$TMP/t34l.dom"; printf '%s' "$DRAWN_HTML" > "$TMP/t34l-late.dom"
+RA34="$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/.read-artifacts"
+empties34() { find "$RA34" -mindepth 1 -maxdepth 1 -type d -empty 2>/dev/null | wc -l; }
+esc34() { if grep -q $'\x1b' <<<"$1"; then echo yes; else echo no; fi; }
+looks34() { jq -s '[.[] | select(.call == "waitForTimeout" and .kind == "extra" and .ms == 500)] | length' "$DREC"; }
+mkprofile slow34.test "$LIVE_DOM" >/dev/null
+dserve slow34.test DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow DPWGOTO_FAIL=/reset
+t  'T34k (precondition) the warm session is up' 0 "$RC"
+rm -rf "$TMP/t34k"
+dwarm "$BROWSER" read slow34.test "https://slow34.test/slow" --out="$TMP/t34k"
+t  'T34k a page still loading at the goto timeout is NOT READY (76), not unavailable (69)' 76 "$RC"
+[[ "$RC" == 76 ]] || printf 'T34k raw: rc=%s\nstdout: %s\nstderr: %s\n' "$RC" "$OUT" "$ERR"
+tc 'T34k ...it says so, and that this is what had loaded' 'this is what had loaded by then (partial: true)' "$ERR"
+t  'T34k ...page.meta.json marks it partial' true "$(jq -r '.partial' "$TMP/t34k/page.meta.json" 2>/dev/null)"
+tc 'T34k ...and the html that had loaded is read' 'Its first paragraph had loaded.' "$(cat "$TMP/t34k/page.md" 2>/dev/null)"
+t  'T34k ...no colour codes reach the agent' no "$(esc34 "$OUT$ERR")"
+tn 'T34k ...nor the box-session catch-all' 'did not capture' "$ERR"
+dwarm "$BROWSER" read slow34.test "https://slow34.test/slow" "https://slow34.test/fine"
+t  'T34k several pages: the slow one makes the call NOT READY (76)' 76 "$RC"
+tc 'T34k ...and is read as far as it got' 'Its first paragraph had loaded.' "$(awk '/^==> https:\/\/slow34.test\/slow <==/{on=1;next} /^==> /{on=0} on' <<<"$OUT")"
+B34=$(empties34)
+dwarm "$BROWSER" read slow34.test "https://slow34.test/reset"
+t  'T34k a page that fails outright still fails the call (69)' 69 "$RC"
+tc 'T34k ...naming the browser'"'"'s reason in one line' 'net::ERR_CONNECTION_RESET' "$ERR"
+t  'T34k ...without colour codes' no "$(esc34 "$ERR")"
+tn 'T34k ...or the call log' 'Call log' "$ERR"
+t  'T34k ...and leaves no empty artifacts directory behind' "$B34" "$(empties34)"
+env PATH="$SPATH" "$BROWSER" serve slow34.test --stop >/dev/null 2>&1
+
+# The stub's page clock runs on the waits the daemon asks for: the settle (1200), then
+# a look every 500 ms. DPWLATE_MS=4200 draws the page on the sixth look.
+mkprofile draw34.test "$LIVE_DOM" >/dev/null
+dserve draw34.test DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=4200
+t  'T34l (precondition) the warm session is up' 0 "$RC"
+rm -rf "$TMP/t34l"; : > "$DREC"
+dwarm "$BROWSER" read draw34.test "https://draw34.test/" --out="$TMP/t34l"
+t  'T34l a page that draws 3 s after the settle is read whole: exit 0' 0 "$RC"
+[[ "$RC" == 0 ]] || printf 'T34l raw: rc=%s\nstderr: %s\n' "$RC" "$ERR"
+tc 'T34l ...with its text' 'Forty-one words of a drawn page.' "$(cat "$TMP/t34l/page.md" 2>/dev/null)"
+t  'T34l ...and it is not marked partial' null "$(jq -r '.partial' "$TMP/t34l/page.meta.json" 2>/dev/null)"
+t  'T34l ...it looked again every 500 ms until it drew, then stopped' 6 "$(looks34)"
+env PATH="$SPATH" "$BROWSER" serve draw34.test --stop >/dev/null 2>&1
+mkprofile never34.test "$LIVE_DOM" >/dev/null
+dserve never34.test DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=600000
+rm -rf "$TMP/t34l-never"; : > "$DREC"
+dwarm "$BROWSER" read never34.test "https://never34.test/" --out="$TMP/t34l-never"
+t  'T34l (control) a page still blank after the budget stays NOT READY, empty' '76 empty' \
+   "$RC $(jq -r '.loading_screen' "$TMP/t34l-never/page.meta.json" 2>/dev/null)"
+t  'T34l (control) ...after 10 s of looks, not forever' 20 "$(looks34)"
+env PATH="$SPATH" "$BROWSER" serve never34.test --stop >/dev/null 2>&1
+
+# --- T34m MUTANTS: each half undone in a copy of the daemon goes red ------------
+MUT34K="$TMP/t34k-mutant"; rm -rf "$MUT34K"; cp -r "$ROOT/browser" "$MUT34K"
+perl -0pi -e 's/if \(!isTimeout\(e\)\) throw e;/throw e; \/\* MUTANT (DIVE-10483 slow) \*\//' "$MUT34K/bin/session-daemon"
+MUT34L="$TMP/t34l-mutant"; rm -rf "$MUT34L"; cp -r "$ROOT/browser" "$MUT34L"
+perl -0pi -e 's/n > 0 && emptyDocument\(html\)/false \/\* MUTANT (DIVE-10483 draw) \*\/ && emptyDocument(html)/' "$MUT34L/bin/session-daemon"
+t  'T34m (anchor) both mutations landed, the shipped daemon is untouched' 'yes yes no' \
+   "$(grep -q 'MUTANT (DIVE-10483 slow)' "$MUT34K/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483 draw)' "$MUT34L/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483' "$DAEMONBIN" && echo yes || echo no)"
+mkprofile slowm34.test "$LIVE_DOM" >/dev/null
+dserve slowm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow
+dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" read slowm34.test "https://slowm34.test/slow"
+t  'T34m MUTANT slow: the timeout passed on as an error is 69 with nothing again' 69 "$RC"
+env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34K/bin/session-daemon" "$BROWSER" serve slowm34.test --stop >/dev/null 2>&1
+mkprofile drawm34.test "$LIVE_DOM" >/dev/null
+dserve drawm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=4200
+dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" "$BROWSER" read drawm34.test "https://drawm34.test/"
+t  'T34m MUTANT draw: with no second look the blank shell is NOT READY again' 76 "$RC"
+env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" "$BROWSER" serve drawm34.test --stop >/dev/null 2>&1
 
 # --- T34f MUTANT: gut the wait in a copy, and T34d must go red ----------------
 # Non-vacuous both ways: the UNMUTATED copy passes T34d's claim first.
