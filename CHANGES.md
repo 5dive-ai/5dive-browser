@@ -14,7 +14,8 @@ that file stays where it is.
   a national archive's Angular app with a 12.6 MB deferred bundle). It now comes back with what had loaded,
   `partial: true`, exit 76 NOT READY. The goto gives up 8 s inside the page's 40 s bound so there is time to take it.
 - A read that met a served browser that had just started captured an app's empty `<body></body>`. After the settle,
-  a page with no text and nothing to act on is looked at again every 500 ms for up to 10 s
+  a page with no text and nothing to act on is looked at again every 500 ms for up to 10 s, also when the read is
+  handed the tab the browser was just opened at on that same page (the case in the report)
   (`FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS`, `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS`). Still blank after that is
   NOT READY, as before.
 - A read that fails leaves no empty artifacts directory behind, and a reason passed on from the browser is one

@@ -6717,7 +6717,7 @@ printf '%s' "$SLOW_HTML" > "$TMP/t34k.dom"; printf '%s' "$BLANK_HTML" > "$TMP/t3
 RA34="$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/.read-artifacts"
 empties34() { find "$RA34" -mindepth 1 -maxdepth 1 -type d -empty 2>/dev/null | wc -l; }
 esc34() { if grep -q $'\x1b' <<<"$1"; then echo yes; else echo no; fi; }
-looks34() { jq -s '[.[] | select(.call == "waitForTimeout" and .kind == "extra" and .ms == 500)] | length' "$DREC"; }
+looks34() { jq -s --arg k "${1:-extra}" '[.[] | select(.call == "waitForTimeout" and .kind == $k and .ms == 500)] | length' "$DREC"; }
 mkprofile page34.test "$LIVE_DOM" >/dev/null
 dserve page34.test DPWDOM="$TMP/t34k.dom" DPWGOTO_SLOW=/slow DPWGOTO_FAIL=/reset
 t  'T34k (precondition) the warm session is up' 0 "$RC"
@@ -6744,21 +6744,36 @@ env PATH="$SPATH" "$BROWSER" serve page34.test --stop >/dev/null 2>&1
 
 # The stub's page clock runs on the waits the daemon asks for: the settle (1200), then
 # a look every 500 ms. DPWLATE_MS=4200 draws the page on the sixth look.
+# `serve draw34.test` opens its tab AT https://draw34.test/, and a read of that very url
+# is handed that tab (DIVE-6778), not one of its own: iteration 1 read it there with no
+# second look, and this arm saw 0 looks (graded red). So each path has its own arm: a
+# page in a tab of the read's own (/search), and the page the browser was opened at.
 mkprofile draw34.test "$LIVE_DOM" >/dev/null
 dserve draw34.test DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=4200
 t  'T34l (precondition) the warm session is up' 0 "$RC"
 rm -rf "$TMP/t34l"; : > "$DREC"
-dwarm "$BROWSER" read draw34.test "https://draw34.test/" --out="$TMP/t34l"
+dwarm "$BROWSER" read draw34.test "https://draw34.test/search" --out="$TMP/t34l"
 t  'T34l a page that draws 3 s after the settle is read whole: exit 0' 0 "$RC"
 [[ "$RC" == 0 ]] || printf 'T34l raw: rc=%s\nstderr: %s\n' "$RC" "$ERR"
 tc 'T34l ...with its text' 'Forty-one words of a drawn page.' "$(cat "$TMP/t34l/page.md" 2>/dev/null)"
 t  'T34l ...and it is not marked partial' null "$(jq -r '.partial' "$TMP/t34l/page.meta.json" 2>/dev/null)"
 t  'T34l ...it looked again every 500 ms until it drew, then stopped' 6 "$(looks34)"
 env PATH="$SPATH" "$BROWSER" serve draw34.test --stop >/dev/null 2>&1
+# Box report 3016's own case: the read that started the browser asks for the page it was
+# opened at. That tab had no settle of the read's, so it draws on the ninth look (4500).
+mkprofile start34.test "$LIVE_DOM" >/dev/null
+dserve start34.test DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=4200
+rm -rf "$TMP/t34l-start"; : > "$DREC"
+dwarm "$BROWSER" read start34.test "https://start34.test/" --out="$TMP/t34l-start"
+t  'T34l the page the browser was just opened at, still blank, is waited for too: exit 0' 0 "$RC"
+[[ "$RC" == 0 ]] || printf 'T34l start raw: rc=%s\nstderr: %s\n' "$RC" "$ERR"
+tc 'T34l ...with its text' 'Forty-one words of a drawn page.' "$(cat "$TMP/t34l-start/page.md" 2>/dev/null)"
+t  'T34l ...read in the tab the browser was opened in, not a new one' '9 0' "$(looks34 first) $(looks34)"
+env PATH="$SPATH" "$BROWSER" serve start34.test --stop >/dev/null 2>&1
 mkprofile never34.test "$LIVE_DOM" >/dev/null
 dserve never34.test DPWDOM="$TMP/t34l.dom" DPWDOM_LATE="$TMP/t34l-late.dom" DPWLATE_MS=600000
 rm -rf "$TMP/t34l-never"; : > "$DREC"
-dwarm "$BROWSER" read never34.test "https://never34.test/" --out="$TMP/t34l-never"
+dwarm "$BROWSER" read never34.test "https://never34.test/search" --out="$TMP/t34l-never"
 t  'T34l (control) a page still blank after the budget stays NOT READY, empty' '76 empty' \
    "$RC $(jq -r '.loading_screen' "$TMP/t34l-never/page.meta.json" 2>/dev/null)"
 t  'T34l (control) ...after 10 s of looks, not forever' 20 "$(looks34)"
