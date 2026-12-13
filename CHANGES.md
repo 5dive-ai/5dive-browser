@@ -8,6 +8,24 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added — the owner's signature, and every signature asks the owner first (DIVE-10570), 1.111.0
+- A new kind the owner's yes covers: **sign**. It asks by default and no preset lets it through (an owner on
+  `yolo` is still asked before each signature); only `approvals policy set sign=allow` turns it off.
+- `5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page] [--at=<x>,<y>] [--width]
+  [--to=<other party>] [--title=<document>]` puts the signature the owner saved in the Vault (5dive CLI
+  `secret link --save=<name> --signature`), with the name, title and date under it, on one page of a PDF.
+  It first asks the owner with a picture of that page and a dashed box where the signature goes (the real
+  signature is not in that picture); the yes is bound to that file's bytes, the signature and the spot,
+  and is spent by one signed copy. Root reads the PDF as the agent, checks the yes itself, reads the
+  signature from the Vault and writes the copy back as the agent.
+- In an act, `{"op":"upload","selector":"…","saved":"<name>.image"}` uploads the saved signature on a
+  signing page (DocuSign, Dropbox Sign, Adobe); it always stops as `sign` first, with the page's title and
+  site. A click on a signing button (Adopt and Sign, Sign now, Finish signing, Click to sign, Unterschreiben,
+  Firmar, Подписать) is `sign` too; Sign in / Sign up / Sign out are not. `<name>.signer` and `.title` fill
+  like any saved field. A signature is not bound to one site.
+- pdf-lib 1.17.1 (MIT) is committed as `lib/pdf.bundle.cjs` (`lib/build-pdf.sh`, pinned in `lib/pins.json`):
+  a box installs nothing. Setup adds poppler-utils for the page picture; without it the ask goes without one.
+
 ### Fixed — a live Telegram login no longer reads UNKNOWN on `status`, and the UNKNOWN line says what an act will do (DIVE-10556), 1.110.1
 - `status web.telegram.org` read UNKNOWN every time nothing was served, on a login that was live (box report 3331:
   a premium account with folders; its chat list is drawn after the quick look's 8 s). Its agent read "acting verbs
