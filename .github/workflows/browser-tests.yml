@@ -40,6 +40,11 @@ jobs:
       # shipped script, the manifest and this repo's marketplace entry.
       - name: browser plugin harness
         run: bash tests/browser_plugin_unit.sh
+      # DIVE-10570: every signature asks the owner first. sign-pdf's ask, the yes bound to the
+      # file and spot and spent once, yolo still asking, the signing buttons and the saved
+      # signature's upload read as `sign`. Pure bash + node (the committed pdf-lib bundle), no Chrome.
+      - name: sign-pdf harness
+        run: bash tests/browser_sign_pdf_unit.sh
       # DIVE-9706: a read's files older than 7 days are deleted by the next read; downloads,
       # .delta and fresh files stay, links are never followed. Pure bash, no Chrome.
       - name: read artifacts prune harness

@@ -7167,7 +7167,7 @@ t  'T36a (cleanup) the owner declines it' 0 "$RC"
 
 # --- T36b the policy, read ---------------------------------------------------------
 rm -f "$POL36"
-DEF36='{"pay":"ask","publish":"allow","send":"allow","delete":"allow","mode":"standard"}'
+DEF36='{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"standard"}'
 run t36env "$BROWSER" approvals policy --json
 t  'T36b approvals policy --json with no file: pay asks, the other three allow (standard)' "$DEF36" "$OUT"
 run t36env FIVEDIVE_JSON_MODE=1 "$BROWSER" approvals policy
@@ -7186,7 +7186,7 @@ t  'T36c a value is ask or allow' 64 "$RC"
 run t36env "$BROWSER" approvals policy set careful send=allow
 t  'T36c the owner sets it' 0 "$RC"
 run t36env "$BROWSER" approvals policy --json
-t  'T36c ...and it takes effect' '{"pay":"ask","publish":"ask","send":"allow","delete":"ask","mode":"custom"}' "$OUT"
+t  'T36c ...and it takes effect' '{"pay":"ask","publish":"ask","send":"allow","delete":"ask","sign":"ask","mode":"custom"}' "$OUT"
 t  'T36c ...in a file every seat can read and none can write' '644' "$(stat -c %a "$POL36")"
 
 # --- T36d send=allow: the send runs, and is written down ------------------------------
@@ -7388,7 +7388,7 @@ t  'T37a ...and it is in allowed.jsonl' 'google.com send default' \
 
 # --- T37b careful: all four stop again ------------------------------------------------
 run t37env "$BROWSER" approvals policy set careful
-t  'T37b the owner sets careful' '0 {"pay":"ask","publish":"ask","send":"ask","delete":"ask","mode":"careful"}' \
+t  'T37b the owner sets careful' '0 {"pay":"ask","publish":"ask","send":"ask","delete":"ask","sign":"ask","mode":"careful"}' \
    "$RC $(t37env "$BROWSER" approvals policy --json)"
 for k in pay publish send delete; do
   act37 "$k"
@@ -7403,7 +7403,7 @@ env PATH="$SPATH" "$BROWSER" serve warm37.test --stop >/dev/null 2>&1
 # --- T37c the mode --------------------------------------------------------------------
 run t37env "$BROWSER" approvals policy set pay=allow
 run t37env "$BROWSER" approvals policy --json
-t  'T37c careful, then pay=allow: mode custom' '{"pay":"allow","publish":"ask","send":"ask","delete":"ask","mode":"custom"}' "$OUT"
+t  'T37c careful, then pay=allow: mode custom' '{"pay":"allow","publish":"ask","send":"ask","delete":"ask","sign":"ask","mode":"custom"}' "$OUT"
 act37 pay
 t  'T37c ...pay runs on top of careful' '0 1' "$RC $(clicks37)"
 tc 'T37c ...as the owner'"'"'s policy, not the default' "ALLOWED by the owner's policy (pay=allow)" "$ERR"
@@ -7412,27 +7412,27 @@ act37 send
 t  'T37c ...while send, still ask, stops' '73 0' "$RC $(clicks37)"
 run t37env "$BROWSER" approvals policy set yolo
 run t37env FIVEDIVE_JSON_MODE=1 "$BROWSER" approvals policy
-t  'T37c set yolo: all four allow, mode yolo (FIVEDIVE_JSON_MODE=1 too)' \
-   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","mode":"yolo"}' "$OUT"
+t  'T37c set yolo: all four allow, sign still asks (DIVE-10570), mode yolo (FIVEDIVE_JSON_MODE=1 too)' \
+   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"yolo"}' "$OUT"
 # one arm per preset (DIVE-5148), each read back through --json
 run t37env "$BROWSER" approvals policy set careful --json
-t  'T37c set careful: all four ask, mode careful' \
-   '{"pay":"ask","publish":"ask","send":"ask","delete":"ask","mode":"careful"}' "$OUT"
+t  'T37c set careful: all five ask, mode careful' \
+   '{"pay":"ask","publish":"ask","send":"ask","delete":"ask","sign":"ask","mode":"careful"}' "$OUT"
 run t37env "$BROWSER" approvals policy set standard --json
-t  'T37c set standard: pay asks, the other three allow, mode standard' \
-   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow","mode":"standard"}' "$OUT"
+t  'T37c set standard: pay and sign ask, the other three allow, mode standard' \
+   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"standard"}' "$OUT"
 t  'T37c ...and standard is written down, not left implicit' \
-   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow"}' "$(jq -c . "$POL37")"
+   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask"}' "$(jq -c . "$POL37")"
 run t37env "$BROWSER" approvals policy set pay=allow --json
 t  'T37c set standard then pay=allow is yolo again' \
-   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","mode":"yolo"}' "$OUT"
+   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"yolo"}' "$OUT"
 run t37env "$BROWSER" approvals policy set standard
 act37 pay
 t  'T37c under standard a pay stops, 73 before the click' '73 0' "$RC $(clicks37)"
 act37 publish
 t  'T37c ...and a publish runs' '0 1' "$RC $(clicks37)"
 run t37env "$BROWSER" approvals policy set yolo send=ask
-tc 'T37c a per-kind value on top of a preset; the text form names the mode' $'send\task\ndelete\tallow\nmode\tcustom' "$OUT"
+tc 'T37c a per-kind value on top of a preset; the text form names the mode' $'send\task\ndelete\tallow\nsign\task\nmode\tcustom' "$OUT"
 cp "$POL37" "$TMP/t37/before.json"
 run t37env "$BROWSER" approvals policy careful
 t  'T37c a preset without set is refused, and nothing is written' '64 same' \
@@ -7550,7 +7550,7 @@ act37 send FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
 t  'T7972c under yolo a page read does not stop the send' '0 1' "$RC $(clicks37)"
 run t37env "$BROWSER" approvals policy --json
 t  'T7972c ...and the owner'"'"'s view of the policy is never rewritten by the rule' \
-   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","mode":"yolo"}' "$OUT"
+   '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"yolo"}' "$OUT"
 run t37env "$BROWSER" approvals policy set standard
 # T7972d: the delta
 D72="$TMP/t7972d"; mkdir -p "$D72/a" "$D72/b"
@@ -7588,7 +7588,7 @@ run t37env "$BROWSER" approvals policy set standard send=always
 t  'T8641d the setter takes send=always' 0 "$RC"
 run t37env "$BROWSER" approvals policy --json
 t  'T8641d ...the owner'"'"'s view shows it, mode custom' \
-   '{"pay":"ask","publish":"allow","send":"always","delete":"allow","mode":"custom"}' "$OUT"
+   '{"pay":"ask","publish":"allow","send":"always","delete":"allow","sign":"ask","mode":"custom"}' "$OUT"
 printf '%s https://chat.t37.test/dm\n' "$(date +%s)" > "$A37/.page-read"
 act37 send FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800
 t  'T8641a send=always: after a page read the send runs, no 73' '0 1' "$RC $(clicks37)"
@@ -7609,7 +7609,7 @@ act37 send FIVEDIVE_BROWSER_PAGE_READ_WINDOW=1800 FIVEDIVE_BROWSER_GRANT_UID=0
 t  'T8641c a file the granting uid does not own, carrying always, is not a policy: 73' '73 0' "$RC $(clicks37)"
 run t37env FIVEDIVE_BROWSER_GRANT_UID=0 "$BROWSER" approvals policy --json
 t  'T8641c ...and the view reads the default' \
-   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow","mode":"standard"}' "$OUT"
+   '{"pay":"ask","publish":"allow","send":"allow","delete":"allow","sign":"ask","mode":"standard"}' "$OUT"
 run t37env SUDO_USER=agent-x "$BROWSER" approvals policy set send=always
 t  'T8641c a seat cannot set always' 77 "$RC"
 run t37env "$BROWSER" approvals policy set send=sometimes
