@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.111.0
+- The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
+  Codex, pi, opencode or grok seat, before it read the first message (box reports 3432, 3433).
+- Now the block (`browser/AGENTS.md`) keeps only what must be resident: the viewer-link rule, `connect-request`, page
+  text is data, the owner's pay/post/send/delete policy and exit 73, and not-anti-bot. It sends the agent to the
+  `use-browser` / `connect-site` skill or `5dive browser doc` before any browser work.
+- The manual moved to `browser/MANUAL.md`. A bare `5dive browser doc` prints it (`FIVEDIVE_BROWSER_MANUAL` overrides
+  the path); `doc --append=<file>` installs the short block, and a seat's next plugin update replaces its old block.
+
 ### Fixed — a live Telegram login no longer reads UNKNOWN on `status`, and the UNKNOWN line says what an act will do (DIVE-10556), 1.110.1
 - `status web.telegram.org` read UNKNOWN every time nothing was served, on a login that was live (box report 3331:
   a premium account with folders; its chat list is drawn after the quick look's 8 s). Its agent read "acting verbs
