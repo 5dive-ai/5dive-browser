@@ -6099,7 +6099,8 @@ t  'T32d an account is still scoped to its site' 64 "$RC"
 
 # --- T32e the owner's four -----------------------------------------------------
 run actenv env -u SUDO_USER "$BROWSER" approvals policy set careful
-t  'T32e (setup) the owner sets careful, so the four stop' '0 careful' "$RC $(jq -r 'if [.[]] == ["ask","ask","ask","ask"] then "careful" else . end' "$POL31" 2>/dev/null)"
+# DIVE-10570: careful now writes sign too (five kinds, all ask); the check is "every kind asks, sign among them".
+t  'T32e (setup) the owner sets careful, so the four stop' '0 careful' "$RC $(jq -r 'if (has("sign") and ([.[]] | length) == 5 and all(.[]; . == "ask")) then "careful" else . end' "$POL31" 2>/dev/null)"
 ORDER='[{"op":"click","selector":"ref=button/Place your order"}]'
 : > "$PWREC"
 run actenv env PWLABEL="Place your order" "$BROWSER" act "https://shop.test/cart" --steps="$ORDER" --out="$TMP/act31e"
