@@ -226,6 +226,11 @@ jobs:
       # landed address reads signed in (box report 680).
       - name: probe SPA and deadline harness
         run: bash tests/browser_probe_spa_unit.sh
+      # DIVE-10556: a cold `status` that saw neither marker looks again in a served
+      # browser it starts and stops (fake Xvfb, Chrome and daemon), and the UNKNOWN
+      # line says "acting verbs stay refused" only when they do (box report 3331).
+      - name: status served look harness
+        run: bash tests/browser_status_served_look_unit.sh
       # DIVE-5287: input mode. Routing through the real bin/browser with a fake
       # daemon, lib/x11.cjs unit arms, and LIVE arms against the runner's own
       # Xvfb + Chrome (real XTEST input, isTrusted, navigator.webdriver false).

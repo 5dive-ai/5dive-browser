@@ -26,6 +26,17 @@ that file stays where it is.
 - pdf-lib 1.17.1 (MIT) is committed as `lib/pdf.bundle.cjs` (`lib/build-pdf.sh`, pinned in `lib/pins.json`):
   a box installs nothing. Setup adds poppler-utils for the page picture; without it the ask goes without one.
 
+### Fixed — a live Telegram login no longer reads UNKNOWN on `status`, and the UNKNOWN line says what an act will do (DIVE-10556), 1.110.1
+- `status web.telegram.org` read UNKNOWN every time nothing was served, on a login that was live (box report 3331:
+  a premium account with folders; its chat list is drawn after the quick look's 8 s). Its agent read "acting verbs
+  stay refused" and asked the owner to connect again, while `act` started a served browser and ran. Now, when the
+  quick look sees neither marker and the adapter names a longer wait (`probe.wait_ms`), `status` starts the served
+  browser the way an act does (private), looks there with that wait, and stops it again. UNKNOWN stays only when that
+  look sees neither marker too. `FIVEDIVE_BROWSER_STATUS_SERVE=0` turns it off.
+- The Telegram adapter waits 25 s in the served browser (`probe.wait_ms`).
+- The UNKNOWN line says "acting verbs stay refused" only when they do. After a quick look where an act would start a
+  served browser and check again, it says so instead.
+
 ### Fixed — a refused saved sign-in says what the site said, and a suspended account stops (DIVE-10553), 1.110.0
 - An `act` that typed a saved login and got the site's sign-in form back said only "the page that came back is a
   sign-in form … a person logs in again". The site's own line never reached the agent (box report 3327: a shop
