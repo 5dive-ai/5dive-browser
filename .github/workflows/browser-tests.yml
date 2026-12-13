@@ -64,6 +64,10 @@ jobs:
       # served browser opens at 1280x800. Pure node + the real bin/browser on a fake Chrome.
       - name: sign-in form harness
         run: bash tests/browser_signin_form_unit.sh
+      # DIVE-10553: a refused saved sign-in quotes the site's own line (suspended, wrong
+      # login) with the next step, values masked. Pure node + the real bin/browser, a mutant.
+      - name: sign-in refused harness
+        run: bash tests/browser_signin_refused_unit.sh
       # DIVE-6965: the ref walk enters shadow roots and offers role-less clickables.
       # A DOM shim with an inherited cursor, pure node, three mutants.
       - name: page map harness
