@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a refused saved sign-in says what the site said, and a suspended account stops (DIVE-10553), 1.110.0
+- An `act` that typed a saved login and got the site's sign-in form back said only "the page that came back is a
+  sign-in form … a person logs in again". The site's own line never reached the agent (box report 3327: a shop
+  showed «This account has been suspended. Please contact us.» for 5 days, and a job signed in again every 30 min).
+- Now: `<site> refused the saved sign-in (<item>): «<the site's line>»`, read from the page's alert, error element
+  or sign-in status (lib/signin-error.cjs), one line, at most 200 characters, every saved value masked in it again.
+  The next step follows what it says: suspended, locked, "contact us" or too many tries → STOP and tell the owner;
+  a wrong login or password → `login-ask <site> --saved-failed`; a robot check → clear it. Still exit 75; `--json`
+  prints `{verdict:"signin_refused", saved, signin_error:{message, kind}, next}`. No line on the page: today's words.
+- A `read`/`snapshot` refused on a sign-in page adds `The site says: «…»` when the page carries such a line. Still
+  no evidence is handed back from a sign-in page.
+
 ### Fixed — a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483), 1.109.2
 - A `read` through the served browser of a page whose DOMContentLoaded came after the 30 s step timeout exited 69
   ("browser unavailable") with nothing, and printed Playwright's own error with its colour codes (box report 3016:
