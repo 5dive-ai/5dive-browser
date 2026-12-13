@@ -27,8 +27,12 @@
 #      A5 no alert: today's words, rc 75
 #      A6 `read` of a sign-in page with an alert (nothing typed): today's words
 #         plus «…» the site said; rc 75, no evidence
+#      A7 a site with no profile of its own (the public profile, no front-page
+#         check): the suspended line still refuses it, named by the site; no line
+#         -> handed back as today
 #   M  MUTANT: the alert read dropped (the lib made to say nothing) -> A1 reads
-#      today's words again, so the arm is red without the fix
+#      today's words again and A7 is not refused at all, so both are red
+#      without the fix
 set -uo pipefail
 printf 'grading tree: %s @ %s\n' "$PWD" "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" >&2
 cd "$(dirname "$0")/.."
@@ -144,6 +148,9 @@ printf '{"nodes":[],"marker":"m-1"}\n' > "$TMP/walk.json"; export PWWALK="$TMP/w
 
 SITE=shop.example
 URL="https://$SITE/my-account/"
+# The box's shape (report 3327): the site has a profile of its own and no adapter,
+# so act checks the front page (unconfirmed) and then the page the steps left.
+mkdir -p "$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/$SITE"; chmod 700 "$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/$SITE"
 SECRET='Gr33n-<&tea> 7'
 SAVED="{\"shop.password\":{\"value\":\"Gr33n-<&tea> 7\",\"host\":\"$SITE\"}}"
 STEPS='[{"op":"fill","selector":"#username","value":"sam"},{"op":"fill","selector":"#password","saved":"shop.password"},{"op":"click","selector":"button[name=login]"}]'
@@ -157,7 +164,7 @@ sact() {  # sact <out> [act args...]
 }
 
 page "<ul class=\"woocommerce-error\" role=\"alert\"><li>$SUSP</li></ul>"
-sact a1; echo "DBG RC=$RC ERR=$ERR" >&2
+sact a1
 arm 'A1a a refused saved sign-in exits 75' 75 "$RC"
 [[ "$RC" == 75 ]] || gha 'A1 output' "$OUT $ERR"
 arm 'A1b ...says the site refused the saved sign-in, names the item, quotes the site' yes \
@@ -198,6 +205,26 @@ arm 'A6a read of a sign-in page: rc 75, today'"'"'s words, then what the site sa
   "$RC $(has 'the page that came back is a sign-in form' "$ERR") $(has 'The site says: «Your session has expired. Please log in again.»' "$ERR")"
 arm 'A6b ...and no evidence was written' no "$([[ -s "$TMP/r6/page.md" ]] && echo yes || echo no)"
 
+# A7: a site with NO profile of its own (act <url> runs in the public profile,
+# where no front-page check runs and the generic guard is off): a saved login
+# typed there that lands on a sign-in form WITH the site's line is still refused,
+# named by the site, not the profile. With no line, the page is handed back as today.
+SITE2=deli.example
+SAVED2="{\"deli.password\":{\"value\":\"Gr33n-<&tea> 7\",\"host\":\"$SITE2\"}}"
+STEPS2='[{"op":"fill","selector":"#username","value":"sam"},{"op":"fill","selector":"#password","saved":"deli.password"},{"op":"click","selector":"button[name=login]"}]'
+pact() {  # pact <out> [act args...]: the act on the profile-less site
+  local o="$1"; shift
+  run env FIVEDIVE_BROWSER_SAVED_FD=3 "$BROWSER" act "https://$SITE2/my-account/" --steps="$STEPS2" --out="$TMP/$o" "$@" 3< <(printf '%s' "$SAVED2")
+}
+page "<ul class=\"woocommerce-error\" role=\"alert\"><li>$SUSP</li></ul>"
+pact a7 --json
+arm 'A7a no profile of its own: rc 75, the site named (not the profile), the line quoted' "75 yes $SITE2|$SUSP" \
+  "$RC $(has "$SITE2 refused the saved sign-in (deli): «$SUSP»" "$ERR") $(jq -r '"\(.site)|\(.signin_error.message)"' <<<"$OUT" 2>/dev/null)"
+arm 'A7b ...and no profile name in the words' no "$(has '_public' "$ERR")"
+page ''
+pact a7n
+arm 'A7c no line on that page: handed back as today (rc 0, not refused)' '0 no' "$RC $(has 'refused the saved sign-in' "$ERR")"
+
 # ================================================================ M  mutant
 MUT="$TMP/mut"; mkdir -p "$MUT"; cp -a "$ROOT/browser" "$MUT/"
 printf '#!/usr/bin/env node\nprocess.stdout.write("{}\\n");\n' > "$MUT/browser/lib/signin-error.cjs"
@@ -206,6 +233,9 @@ run env FIVEDIVE_BROWSER_SAVED_FD=3 "$MUT/browser/bin/browser" act "$URL" --step
 arm 'M1 MUTANT (the alert read dropped): A1b would be red — no quote, today'"'"'s words' '75 no yes' \
   "$RC $(has "«$SUSP»" "$ERR") $(has 'the page that came back is a sign-in form' "$ERR")"
 arm 'M1b ...while the real tree quoted it (A1)' yes "$(has "«$SUSP»" "$A1ERR")"
+page "<ul class=\"woocommerce-error\" role=\"alert\"><li>$SUSP</li></ul>"
+run env FIVEDIVE_BROWSER_SAVED_FD=3 "$MUT/browser/bin/browser" act "https://$SITE2/my-account/" --steps="$STEPS2" --out="$TMP/m2" 3< <(printf '%s' "$SAVED2")
+arm 'M2 MUTANT on the profile-less site: A7a would be red, not refused at all' '0 no' "$RC $(has 'refused the saved sign-in' "$ERR")"
 
 printf '\n%d pass, %d fail\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

@@ -17,6 +17,9 @@ that file stays where it is.
   The next step follows what it says: suspended, locked, "contact us" or too many tries → STOP and tell the owner;
   a wrong login or password → `login-ask <site> --saved-failed`; a robot check → clear it. Still exit 75; `--json`
   prints `{verdict:"signin_refused", saved, signin_error:{message, kind}, next}`. No line on the page: today's words.
+- The same holds where the sign-in check is otherwise off: a site with no profile of its own (`act <url>` in the
+  public profile) or a login an adapter confirmed. There, a saved login that lands on a sign-in form carrying the
+  site's line is refused the same way, named by the site; with no line the page is handed back as before.
 - A `read`/`snapshot` refused on a sign-in page adds `The site says: «…»` when the page carries such a line. Still
   no evidence is handed back from a sign-in page.
 
