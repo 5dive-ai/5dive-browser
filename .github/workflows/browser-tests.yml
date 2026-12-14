@@ -157,6 +157,11 @@ jobs:
       # button with its handler cut out is the control.
       - name: viewer Done harness
         run: bash tests/browser_connect_view_done_unit.sh
+      # DIVE-10669 (box report 3552): after the owner's Done, the asking agent's own
+      # signed-out copy of the site no longer hides the box login. The real Done path
+      # on a fake box browser; the Done with the retire cut out is the control.
+      - name: own-copy Done harness
+        run: bash tests/browser_connect_own_copy_unit.sh
       # DIVE-7257: the viewer for one site of a sign-in group shows that site's tab
       # (the real daemon on a several-tab stub; the pre-fix tree is the control).
       - name: viewer site tab harness

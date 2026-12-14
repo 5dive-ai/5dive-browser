@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669), 1.116.0
+- An agent with its own old, signed-out copy of a site kept using that copy after the owner
+  logged in to the site for the whole box through the agent's Connect: Done said
+  "authenticated", the agent still read "expired", and every new Connect repeated it (box
+  report 3552).
+- Done now removes the asking agent's own copy when it is signed out (seen expired, or never
+  seen signed in), so the agent uses the owner's new login at once, and tells the agent so. A
+  copy that may still be signed in is kept, and the agent is told how to drop it
+  (`5dive browser forget <site>`).
+- `ls`, and the "is logged out" refusal, now say when a seat's own copy hides a login the box
+  has, and name the same way out.
+
 ### Fixed: the agent can sign in with the login your Vault holds, instead of being told to and then refused (DIVE-10660), 1.115.1
 - Box report 3542: `connect-request google.com` said the Vault holds a login, sign in with it
   (snapshot the form, then act with the saved fields), and both commands then refused with
