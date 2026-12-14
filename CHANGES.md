@@ -20,6 +20,25 @@ that file stays where it is.
 - `ls`, and the "is logged out" refusal, now say when a seat's own copy hides a login the box
   has, and name the same way out.
 
+### Fixed: the agent can sign in with the login your Vault holds, instead of being told to and then refused (DIVE-10660), 1.115.1
+- Box report 3542: `connect-request google.com` said the Vault holds a login, sign in with it
+  (snapshot the form, then act with the saved fields), and both commands then refused with
+  "google.com is logged out … A person clears this". On a site with an adapter the login check
+  reads logged out exactly when the agent needs to sign in, so the owner was asked anyway.
+- While the Vault holds a login for the site, a logged-out site now lets two things through:
+  `snapshot` of its sign-in page (its probe page, a URL whose path reads as a sign-in, or Google's
+  accounts pages; a host or a query that names a sign-in does not count) and an
+  `act` that types a saved field of that login. Each says so on stderr, with `--saved-failed` as
+  the way back to the owner. `shot`, `read`, `links`, `tree`, `run` and any act without a saved
+  field still refuse, as does everything when the Vault holds no login for the site.
+- Google's own email and password pages, which always stopped the agent, are now allowed for that
+  same sign-in only, and only a Vault value is typed on them. A wrong password or an unknown
+  account stops and sends the agent to its owner with `--saved-failed`; a sign-up, a wider
+  consent and every other Google stop are unchanged.
+- Tests: a new saved-signin harness (its own CI step) and G20/G21 in the Google classifier
+  harness, each with a mutant; the saved-signin harness also runs main before this fix as a
+  negative control.
+
 ### Fixed: a captcha in the middle of a form is handed to the owner in the same window, form and all (DIVE-10654), 1.115.0
 - An agent filling a sign-up in the automated browser (the default) that met a captcha could
   not show its owner that page: `handoff` refused anything not in input mode, and the
