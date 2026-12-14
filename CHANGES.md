@@ -8,6 +8,42 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
+- `5dive browser meeting join <link> --name="Ana - AI notes for Marko"` joins the call as a guest
+  in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
+  to join", Webex "join from browser"), in a fresh browser profile made for that call and
+  deleted after it. It never holds a login. Camera off and microphone muted, with a silent fake
+  mic and a black fake camera underneath. The shown name always says AI. `--at` joins later.
+- It waits up to 10 minutes in the host's lobby, then says it was not let in, and why when the
+  page says (a Workspace meeting that refuses guests, a wrong passcode).
+- The call's sound goes into a private sound server of its own and is written down by the box's
+  own whisper, 5 minutes at a time, local only: the audio never leaves the box. It leaves when
+  the meeting ends, when it is alone for 5 minutes, or on `meeting leave`, then wakes the agent
+  with the transcript.
+- `meeting status` says where it is and what the call costs the box (CPU and memory, average
+  and peak). One meeting at a time; only Zoom, Teams, Meet and Webex https links are accepted,
+  and a Zoom host's start link is refused. The link (and its passcode) is kept in a private file,
+  never on a command line other seats can read.
+- New skill `attend-meeting`: only links the owner gave, one meeting per ask, notes as summary,
+  decisions, to-dos and follow-ups that wait for the owner's go.
+- `5dive browser setup` also installs the sound server (pulseaudio, pulseaudio-utils), best
+  effort and outside the four browser steps.
+- Tests: `tests/browser_meeting_unit.sh`, and the setup harness grades the sound step.
+- From the real-meeting run on a box (DIVE-10138): the browser is passed as a path (every join
+  failed on a bare name); the runner keeps its own temp dir (the command's was deleted under
+  it); the name keeps only letters, numbers, spaces and `- ' . _ @`, because Teams greys out Join
+  on brackets; Teams' "Someone will let you in shortly" and Webex's lobby read as lobby, also
+  after a Leave button showed; Teams' "Mute mic" and "Turn camera off" are pressed; Zoom's
+  "Automated bots aren't allowed" reads as not let in at once; Webex's Name field is found by
+  its label; and the browser's "Open xdg-open?" box is closed with Escape (setup adds xdotool).
+- From the second run (DIVE-10626): Webex's "Join meeting" is pressed. Its label names the
+  room, so the runner now matches a button's visible text as well as its label. Webex's in-call
+  "Microphone is currently unmuted - click to mute" and "Sending video is currently enabled -
+  click to disable" are pressed. Such a label is judged by its action after "click to", so
+  "click to unmute" and "click to enable" are never pressed. A browser name that is also a shell
+  builtin still resolves to a path (`type -P`). `meeting status` answers JSON under
+  `5dive browser --json` too (FIVEDIVE_JSON_MODE), like every other `--json` verb.
+
 ### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.112.0
 - The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
   Codex, pi, opencode or grok seat, before it read the first message (box reports 3432, 3433).
