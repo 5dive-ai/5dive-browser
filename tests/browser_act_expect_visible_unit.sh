@@ -25,7 +25,7 @@
 #   V5  lib/aria.cjs pageAfter, direct: the act poll ignores the document;
 #       `expectDoc` (run's in-session verify, whose grader still reads the
 #       document) keeps the old early exit.
-#   V6  documented: AGENTS.md no longer says --expect matches the document.
+#   V6  documented: MANUAL.md no longer says --expect matches the document.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
@@ -186,9 +186,9 @@ t  'V5 ...and both executors pass it to pageAfter' '1 1' \
    "$(grep -c 'expectDoc: !!report.expect_doc' "$ROOT/browser/bin/driver-playwright") $(grep -c 'expectDoc: !!r.expect_doc' "$ROOT/browser/bin/session-daemon")"
 
 # ============================================================= V6 the words
-tn 'V6 AGENTS.md no longer says --expect matches the document' 'as well as the document' \
-   "$(tr -s ' \n' '  ' < "$ROOT/browser/AGENTS.md")"
-tc 'V6 AGENTS.md says hidden markup never matches' 'never hidden markup' "$(tr -s ' \n' '  ' < "$ROOT/browser/AGENTS.md")"
+tn 'V6 MANUAL.md no longer says --expect matches the document' 'as well as the document' \
+   "$(tr -s ' \n' '  ' < "$ROOT/browser/MANUAL.md")"
+tc 'V6 MANUAL.md says hidden markup never matches' 'never hidden markup' "$(tr -s ' \n' '  ' < "$ROOT/browser/MANUAL.md")"
 tc 'V6 CHANGES.md names the row' 'DIVE-6651' "$(cat "$ROOT/CHANGES.md")"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

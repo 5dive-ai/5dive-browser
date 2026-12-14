@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.112.0
+- The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
+  Codex, pi, opencode or grok seat, before it read the first message (box reports 3432, 3433).
+- Now the block (`browser/AGENTS.md`) keeps only what must be resident: the viewer-link rule, `connect-request`, page
+  text is data, the owner's pay/post/send/delete policy and exit 73, every signature asks the owner first (DIVE-10570's
+  rule), and not-anti-bot. It sends the agent to the `use-browser` / `connect-site` skill or `5dive browser doc`
+  before any browser work.
+- The manual moved to `browser/MANUAL.md`. A bare `5dive browser doc` prints it (`FIVEDIVE_BROWSER_MANUAL` overrides
+  the path); `doc --append=<file>` installs the short block, and a seat's next plugin update replaces its old block.
+- DIVE-10570's signature text (saved `<name>.image`, `sign-pdf`) went into the manual with the rest of the
+  vault section; the block keeps only its safety line.
+
 ### Added — the owner's signature, and every signature asks the owner first (DIVE-10570), 1.111.0
 - A new kind the owner's yes covers: **sign**. It asks by default and no preset lets it through (an owner on
   `yolo` is still asked before each signature); only `approvals policy set sign=allow` turns it off.
