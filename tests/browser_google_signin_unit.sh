@@ -171,5 +171,46 @@ t 'G19i NEGATIVE: an ordinary page needs the exact URL (page 2 of a search is no
   "$(sp 'https://shop.test/search?q=shoes&page=2' 'https://shop.test/search?q=shoes')"
 t 'G19j the exact URL is always the same page' same "$(sp 'https://shop.test/search?q=shoes' 'https://shop.test/search?q=shoes')"
 
+# DIVE-10660 (box report 3542): connect-request told the agent to sign in to
+# google.com with the login in the owner's Vault, and Google's own email and
+# password pages then stopped it. bin/browser passes "saved-login" only while the
+# Vault holds that login and the verb is the sign-in; with it those two pages are
+# the agent's, only a Vault value is typed there, and Google refusing it stops.
+SV='["saved-login"]'
+WRONGPW='<html><body><h1>Welcome</h1><input type="password" name="Passwd"><div>Wrong password. Try again or click Forgot password to reset it.</div></body></html>'
+NOACC='<html><body><input type="email" id="identifierId" name="identifier"><div>Couldn&#39;t find your Google Account</div></body></html>'
+t 'G20a Vault login: the email page is the agent'"'"'s' 'allow saved-login' "$(g "$AC/v3/signin/identifier?flowName=x" "$IDENT" "$SV")"
+t 'G20b Vault login: the old identifier URL too' 'allow saved-login' "$(g "$AC/signin/v2/identifier?x=1" "$IDENT" "$SV")"
+t 'G20c Vault login: the password page is the agent'"'"'s' 'allow saved-login' "$(g "$AC/v3/signin/challenge/pwd?TL=1" "$PW" "$SV")"
+t 'G20d Vault login: a chooser whose account is signed out leads to that password, allowed' 'allow saved-login' "$(g "$AC/v3/signin/accountchooser?x=1" "$OUT" "$SV")"
+t 'G20e Vault login: a wrong password stops, as refused' 'stop saved-refused' "$(g "$AC/v3/signin/challenge/pwd?TL=1" "$WRONGPW" "$SV")"
+t 'G20f Vault login: an unknown account stops, as refused' 'stop saved-refused' "$(g "$AC/v3/signin/identifier?x=1" "$NOACC" "$SV")"
+t 'G20g Vault login: a sign-up (a new account) still stops' 'stop add-account' "$(g "$AC/signup/v2/createaccount?x=1" "$IDENT" "$SV")"
+t 'G20h Vault login: a wide consent still asks' 'ask wide-consent' "$(g "$AC/signin/oauth/v2/consentsummary?authuser=0&part=x" "$WIDE" "$SV")"
+t 'G20i NEGATIVE: no Vault login, the same pages stop as before' 'stop add-account stop password stop add-account' \
+  "$(g "$AC/v3/signin/identifier?x=1" "$IDENT") $(g "$AC/v3/signin/challenge/pwd?TL=1" "$PW") $(g "$AC/v3/signin/accountchooser?x=1" "$OUT")"
+t 'G20j NEGATIVE: an owner gate is not a Vault login' 'stop password' "$(g "$AC/v3/signin/challenge/pwd?TL=1" "$PW" '["code","robot"]')"
+t 'G20k the refusal sends the agent to its owner, never a retry' yes \
+  "$(printf '%s' "$WRONGPW" > "$TMP/w.html"; node "$LIB" "$TMP/w.html" "$AC/v3/signin/challenge/pwd?TL=1" "$SV" | jq -r '.why' | grep -q -- '--saved-failed' && echo yes || echo no)"
+# stepStop, before each step: on a page let through for the Vault's login, a fill
+# must carry the login's host (act sets it on a Vault value, "" when unbound).
+ss() {  # ss <page-html> <step-json> <gates-json> -> go | <kind>
+  printf '%s' "$1" > "$TMP/ss.html"
+  node -e 'const g=require(process.argv[1]);const html=require("fs").readFileSync(process.argv[2],"utf8");
+    const page={url:()=>"https://accounts.google.com/v3/signin/challenge/pwd?TL=1",content:async()=>html};
+    g.stepStop(page,JSON.parse(process.argv[3]),JSON.parse(process.argv[4])).then(v=>console.log(v?v.kind:"go"));' \
+    "$LIB" "$TMP/ss.html" "$2" "$3"
+}
+t 'G21a Vault login: a Vault value is typed on the password page' go "$(ss "$PW" '{"op":"fill","selector":"input","value":"x","host":""}' "$SV")"
+t 'G21b Vault login: a click (Next) runs' go "$(ss "$PW" '{"op":"click","selector":"#next"}' "$SV")"
+t 'G21c Vault login: a value of the agent'"'"'s own is not typed there' saved-only "$(ss "$PW" '{"op":"fill","selector":"input","value":"guess"}' "$SV")"
+t 'G21d NEGATIVE: no Vault login, even a Vault value stops on the password page' password "$(ss "$PW" '{"op":"fill","selector":"input","value":"x","host":""}' '[]')"
+# MUTANT: signinStep stops whatever it is told -> G20a/G20c go red.
+MUTG="$TMP/gmut.cjs"; sed "s/if (!gated('saved-login')) return r('stop', kind, why);/return r('stop', kind, why);/" "$LIB" > "$MUTG"
+t 'G21m (anchor) the mutation landed' 1 "$(grep -c "^    return r('stop', kind, why);" "$MUTG")"
+printf '%s' "$PW" > "$TMP/pw.html"
+t 'G21m MUTANT: the password page stops again with a Vault login (G20c is red there)' 'stop password' \
+  "$(node "$MUTG" "$TMP/pw.html" "$AC/v3/signin/challenge/pwd?TL=1" "$SV" | jq -r '"\(.verdict) \(.kind)"')"
+
 printf 'google-signin: %d pass, %d fail\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

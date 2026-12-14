@@ -8,6 +8,24 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the agent can sign in with the login your Vault holds, instead of being told to and then refused (DIVE-10660), 1.113.1
+- Box report 3542: `connect-request google.com` said the Vault holds a login, sign in with it
+  (snapshot the form, then act with the saved fields), and both commands then refused with
+  "google.com is logged out … A person clears this". On a site with an adapter the login check
+  reads logged out exactly when the agent needs to sign in, so the owner was asked anyway.
+- While the Vault holds a login for the site, a logged-out site now lets two things through:
+  `snapshot` of its sign-in page (its probe page, a sign-in URL, or Google's accounts pages) and an
+  `act` that types a saved field of that login. Each says so on stderr, with `--saved-failed` as
+  the way back to the owner. `shot`, `read`, `links`, `tree`, `run` and any act without a saved
+  field still refuse, as does everything when the Vault holds no login for the site.
+- Google's own email and password pages, which always stopped the agent, are now allowed for that
+  same sign-in only, and only a Vault value is typed on them. A wrong password or an unknown
+  account stops and sends the agent to its owner with `--saved-failed`; a sign-up, a wider
+  consent and every other Google stop are unchanged.
+- Tests: a new saved-signin harness (its own CI step) and G20/G21 in the Google classifier
+  harness, each with a mutant; the saved-signin harness also runs main before this fix as a
+  negative control.
+
 ### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
 - `5dive browser meeting join <link> --name="Ana - AI notes for Marko"` joins the call as a guest
   in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
