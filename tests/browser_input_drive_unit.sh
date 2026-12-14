@@ -538,8 +538,14 @@ o=$("$BROWSER" handoff tiktok.com --close 2>&1); rc=$?
 arm 'R6 --close hands the window back' '0 false' "$rc $("$BROWSER" handoff tiktok.com --status 2>/dev/null | jq -r .open)"
 o=$("$BROWSER" handoff tiktok.com --wait=5 2>&1); rc=$?
 arm 'R6 --wait returns at once when nothing is handed over' '0 yes' "$rc $(yn grep -q 'agent has the window again' <<<"$o")"
+# A CDP site is handed over as its own served window (DIVE-10654). reddit.com is
+# not served yet here (it is first served at R9), so there is no window: the
+# refusal says so, and the owner is never asked.
+: > "$FAKE_CONNECT_REC"
 o=$("$BROWSER" handoff reddit.com 2>&1); rc=$?
-arm 'R6 handoff on a CDP site is refused: there is no live window to hand over' '69 yes' "$rc $(yn grep -q 'not in input mode' <<<"$o")"
+arm 'R6 handoff on a CDP site with no open browser is refused: there is no window to hand over' '69 yes no' \
+  "$rc $(yn grep -q 'no reddit.com browser is open right now' <<<"$o") $(yn grep -q 'not in input mode' <<<"$o")"
+arm 'R6 ...and the owner is not asked' 0 "$(wc -l < "$FAKE_CONNECT_REC" | tr -d ' ')"
 
 # R6b A SELF-HOSTED SEAT WITHOUT THE _connect GRANT (DIVE-6111). No front (no
 # provisioning.env) and sudo refused: the seat starts the loopback view on its

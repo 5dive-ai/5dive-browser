@@ -8,6 +8,21 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: a captcha in the middle of a form is handed to the owner in the same window, form and all (DIVE-10654), 1.115.0
+- An agent filling a sign-up in the automated browser (the default) that met a captcha could
+  not show its owner that page: `handoff` refused anything not in input mode, and the
+  `connect-request` it named restarted the browser, so the owner got the site's homepage and
+  the filled form was gone (box report 3527, Bright Data).
+- `handoff <site>` now works on the automated browser too: the owner gets the window the agent
+  was working in, as it is, and the agent's next step waits until they tap Done
+  (`viewer --same`: no restart).
+- A check sent with `connect-request --challenge` while the box's browser for that site is open
+  as the automated browser is shown in that same window, and Done reads it where the owner left
+  it, with no reload.
+- A sign-in still opens plain Chrome (Google refuses one typed into an automated browser), but
+  that restart now opens the page the tab was on, not the start page, and says once that typed
+  fields must be typed again. It is refused while the owner has the window.
+
 ### Fixed: on a phone, Google's sign-in window fits the screen (DIVE-10641), 1.114.0
 - "Sign in with Google" on a site (Bright Data, on lodar's box) opens Google in its own browser
   window, at the size the site asks for. On a phone at the login viewer only the main window was
