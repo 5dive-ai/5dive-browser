@@ -135,7 +135,7 @@ fresh_box() {
   export BOX_DIR="$BOX" STACK_LOG="$TMP/stack.log"; : > "$STACK_LOG"
 }
 full_box() {  # everything a hosted VM has
-  for x in Xvfb google-chrome-stable x11vnc websockify pulseaudio parec; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BOX/$x"; chmod +x "$BOX/$x"; done
+  for x in Xvfb google-chrome-stable x11vnc websockify pulseaudio parec xdotool; do printf '#!/usr/bin/env bash\nexit 0\n' > "$BOX/$x"; chmod +x "$BOX/$x"; done
   mk_node 22.11.0
   mkdir -p "$TMP/pkg/node_modules/playwright-core"
   printf '{\n  "name": "playwright-core",\n  "version": "%s"\n}\n' "$PIN" > "$TMP/pkg/node_modules/playwright-core/package.json"

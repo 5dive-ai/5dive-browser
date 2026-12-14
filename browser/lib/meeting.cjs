@@ -78,11 +78,19 @@ function redact(raw) {
 
 // The name the meeting sees. It must say it is an AI: a note-taker that looks
 // like a person is the thing we promise never to be.
+// Only letters, numbers, spaces and - ' . _ @: Teams refuses anything else in a
+// guest name and keeps Join disabled without a word, so "Ana (AI notes for
+// Marko)" never got in (DIVE-10138 D3). Brackets become " - ", the rest a space.
+// The AI mark is never the part the 64-character cap cuts.
+const NAME_MAX = 64;
 function displayName(raw) {
-  let n = String(raw || '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  let n = String(raw || '').replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s*[([{]\s*([^)\]}]*?)\s*[)\]}]/g, ' - $1 ')
+    .replace(/[^\p{L}\p{N}\s\-'._@]/gu, ' ')
+    .replace(/\s+/g, ' ').replace(/(\s*-\s*)+$/, '').replace(/^(\s*-\s*)+/, '').trim();
   if (!n) n = 'AI note-taker';
-  if (!/\bAI\b/i.test(n)) n = `${n} (AI notes)`;
-  return n.slice(0, 64);
+  if (!/\bAI\b/i.test(n)) n = `${n.slice(0, NAME_MAX - 11).trim()} - AI notes`;
+  return n.slice(0, NAME_MAX).trim();
 }
 
 // ---- what the page says --------------------------------------------------
@@ -99,7 +107,10 @@ const SAYS = {
     /this meeting (link )?is (invalid|not valid)|invalid meeting id|meeting id is (invalid|not valid)/,
     /(passcode|password) is (wrong|incorrect)|incorrect (passcode|password)/,
     /only (people|users) (signed in|in this organi[sz]ation|from) .* can join/,
-    /sign in to join this meeting|you need to sign in to join/,
+    /sign in to join (this|the) meeting|you need to sign in to join/,
+    // Zoom's own gate for a browser guest it takes for a bot; no host setting
+    // lifts it (DIVE-10138 D6). Read as refused at once, not "joining" for 15 min.
+    /automated bots (aren'?t|are not) allowed to join/,
   ],
   ended: [
     /(this )?meeting (has been |has |was )?ended( by (the )?host)?/,
@@ -117,7 +128,9 @@ const SAYS = {
     /(will|should) let you in soon/,
     /waiting for (someone|people|the organi[sz]er) to (let you in|admit you)/,
     /asking to (be let in|join)/,
-    /you('re| are) in the (lobby|waiting room)/,
+    /you('re| are) in the (meeting )?(lobby|waiting room)/,
+    // Teams: "Someone will let you in shortly." (DIVE-10138 D4)
+    /let you in (shortly|soon)/,
     /waiting room/,
     /please wait.{0,40}(let you in|admit you|start)/,
   ],
@@ -129,7 +142,8 @@ const SAYS = {
 };
 
 function says(text) {
-  const t = String(text || '').toLowerCase().replace(/\s+/g, ' ');
+  // Curly apostrophes are straight here: pages write "aren’t" as often as "aren't".
+  const t = String(text || '').toLowerCase().replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ');
   const hit = (k) => SAYS[k].some((re) => re.test(t));
   if (hit('denied')) return 'denied';
   if (hit('ended')) return 'ended';
@@ -147,8 +161,10 @@ const BUTTONS = {
   // Cookie and terms walls that stand between a guest and the join form.
   consent: [/^(i )?agree$/i, /^accept( all)?( cookies)?$/i, /^allow all( cookies)?$/i, /^got it$/i, /^dismiss$/i],
   // Turning OUR microphone and camera off, before and after joining.
-  mute: [/^mute( microphone| my microphone| audio)?$/i, /^turn off microphone/i, /^stop video$/i,
-    /^turn off camera/i, /^(camera|video) off$/i, /^stop (my )?video$/i],
+  // Teams' in-call buttons are "Mute mic" and "Turn camera off" (DIVE-10138 D5).
+  mute: [/^mute( microphone| my microphone| audio)?$/i, /^mute mic\b/i, /^turn off (my )?(mic|microphone)\b/i,
+    /^stop video$/i, /^turn (my )?camera off\b/i, /^turn off (my )?(camera|video)\b/i, /^(camera|video) off$/i,
+    /^stop (my )?video$/i],
   join: [/^join( now| meeting| as (a )?guest| anyway)?$/i, /^ask to join$/i, /^join call$/i],
   // Zoom's web client plays the call only after "join audio by computer".
   audio: [/^join audio by computer$/i, /^join with computer audio$/i, /^computer audio$/i, /^join audio$/i],
@@ -159,7 +175,7 @@ const BUTTONS = {
 
 // A button name we must never press, whatever list it matched.
 function forbidden(name) {
-  return /end (meeting )?for all|end meeting|start (my )?video|unmute|turn on (camera|microphone)|sign in|record|share/i
+  return /end (meeting )?for all|end meeting|start (my )?video|unmute|turn on (my )?(camera|mic|microphone|video)|turn (my )?(camera|mic|microphone|video) on|sign in|record|share/i
     .test(String(name || ''));
 }
 

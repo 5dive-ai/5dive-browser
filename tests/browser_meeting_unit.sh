@@ -7,16 +7,21 @@
 #   L1 only Zoom/Teams/Meet/Webex https links are meeting links; a Zoom START link,
 #      http, and any other host are refused
 #   L2 a Zoom /j/ link becomes its web-client form on the same host, passcode kept
-#   L3 the shown name always says AI, and carries no markup or control characters
-#   L4 page text reads as denied / ended / lobby / alone, ended before anything else
-#   L5 the runner never presses "end meeting for all", "unmute", a camera ON, sign in
+#   L3 the shown name always says AI, and carries no markup or control characters;
+#      only letters, numbers, spaces and - ' . _ @ (Teams greys out Join otherwise)
+#   L4 page text reads as denied / ended / lobby / alone, ended before anything else;
+#      the real pages' lines from DIVE-10138 (Teams lobby, Webex lobby, Zoom's bot gate)
+#   L5 the runner never presses "end meeting for all", "unmute", a camera ON, sign in;
+#      it does press Teams' "Mute mic" and "Turn camera off"
 #   L6 the WAV header, the silent mic and the black camera are well formed
 #   V1 the verb refuses a non-meeting link, a start link, a past --at, an unknown
 #      flag, two links, and a second meeting while one is running
 #   V2 join starts the runner with the AI name, the link in a 0600 file and NOT on
 #      its command line, in a 0700 directory
 #   V3 leave drops the leave file; status reads the runner's state
-#   R1 the runner, given a link that is not a meeting, fails without a browser
+#   V2 also: a bare browser name reaches the runner as a path (DIVE-10138 D1)
+#   R1 the runner, given a link that is not a meeting, fails without a browser, and
+#      removes the temp and config dirs it made for itself (D2)
 #   R2 the runner, waiting for --at, is called off by a leave and opens no browser
 set -uo pipefail
 printf 'grading tree: %s @ %s\n' "$PWD" "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" >&2
@@ -60,12 +65,18 @@ got=$(js "process.stdout.write(M.redact('https://zoom.us/j/1?pwd=s3cret'))")
 check "L2 redact cuts the passcode" '[[ "$got" != *s3cret* ]]' "got: $got"
 
 # ---- L3
-got=$(js "process.stdout.write(M.displayName('Ana'))");                check "L3 a plain name gets (AI notes)" '[[ "$got" == "Ana (AI notes)" ]]' "got: $got"
-got=$(js "process.stdout.write(M.displayName('Ana (AI notes for Marko)'))"); check "L3 a name that says AI is kept" '[[ "$got" == "Ana (AI notes for Marko)" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('Ana'))");                check "L3 a plain name gets - AI notes" '[[ "$got" == "Ana - AI notes" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('Ana - AI notes for Marko'))"); check "L3 a name that says AI is kept" '[[ "$got" == "Ana - AI notes for Marko" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('Ana (AI notes for Marko)'))"); check "L3 brackets become ' - ' (Teams refuses them, DIVE-10138 D3)" '[[ "$got" == "Ana - AI notes for Marko" ]]' "got: $got"
 got=$(js "process.stdout.write(M.displayName(''))");                   check "L3 no name -> AI note-taker" '[[ "$got" == "AI note-taker" ]]' "got: $got"
-got=$(js "process.stdout.write(M.displayName('Bob <b>\u0007x'))");     check "L3 markup and control characters cut" '[[ "$got" != *"<"* && "$got" == *"(AI notes)" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('Bob <b>\u0007x'))");     check "L3 markup and control characters cut" '[[ "$got" != *"<"* && "$got" == *" - AI notes" ]]' "got: $got"
 got=$(js "process.stdout.write(String(M.displayName('x'.repeat(200)).length))"); check "L3 name capped at 64" '[[ "$got" == 64 ]]' "got: $got"
-got=$(js "process.stdout.write(M.displayName('Maike'))");               check "L3 'ai' inside a word is not AI" '[[ "$got" == "Maike (AI notes)" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('x'.repeat(200)))");      check "L3 the cap never cuts the AI mark" '[[ "$got" == *" - AI notes" ]]' "got: $got"
+got=$(js "process.stdout.write(M.displayName('Maike'))");               check "L3 'ai' inside a word is not AI" '[[ "$got" == "Maike - AI notes" ]]' "got: $got"
+for n in "Ana (AI notes for Marko)" "Zoë [AI] / notes!" "Ana: AI, notes; Marko's #1" "Анна - AI"; do
+  got=$(js "const d=M.displayName(process.argv[1]); process.stdout.write((/^[\\p{L}\\p{N} \\-'._@]+\$/u.test(d) && /\\bAI\\b/.test(d) ? 'ok ' : 'BAD ')+d)" "$n")
+  check "L3 only Teams-legal characters, AI kept: $n" '[[ "$got" == ok* ]]' "got: $got"
+done
 
 # ---- L4
 says() { js "process.stdout.write(String(M.says(process.argv[1])))" "$1"; }
@@ -79,10 +90,23 @@ check "L4 left + Rejoin is ended"       '[[ "$(says "You left the meeting Rejoin
 check "L4 removed is ended"             '[[ "$(says "You'"'"'ve been removed from the meeting")" == ended ]]'
 check "L4 meet alone is alone"          '[[ "$(says "You'"'"'re the only one here")" == alone ]]'
 check "L4 an ordinary call page is nothing" '[[ "$(says "Leave Participants Chat Reactions Mute Stop Video")" == null ]]'
+# The lines the real pages showed in DIVE-10138 (e2e/result.md, its page text and screenshots).
+check "L4 real Teams lobby line is lobby (D4)" '[[ "$(says "Someone will let you in shortly.")" == lobby ]]'
+check "L4 real Webex lobby line is lobby (D8)" '[[ "$(says "Notes Tester'"'"'s Personal Room You'"'"'re in the meeting lobby. Waiting for the host to let you in.")" == lobby ]]'
+check "L4 real Zoom bot gate is denied (D6)" '[[ "$(says "Enter Meeting Info Automated bots aren'"'"'t allowed to join this meeting. If this was a mistake and you are a human, sign in to join the meeting.")" == denied ]]'
+check "L4 a curly apostrophe reads the same" '[[ "$(says "Automated bots aren’t allowed to join this meeting.")" == denied ]]'
 
 # ---- L5
 forb() { js "process.stdout.write(String(M.forbidden(process.argv[1])))" "$1"; }
-for n in "End meeting for all" "End Meeting" "Unmute" "Start Video" "Turn on camera" "Sign in" "Record" "Share screen"; do
+for n in "Mute mic" "Turn camera off" "Mute" "Stop video" "Turn off microphone"; do
+  got=$(js "process.stdout.write(String(M.BUTTONS.mute.some(re=>re.test(process.argv[1]))))" "$n")
+  check "L5 the mute list presses: $n (Teams in-call, D5)" '[[ "$got" == true ]]' "got: $got"
+done
+for n in "Unmute mic" "Turn camera on" "Unmute"; do
+  got=$(js "process.stdout.write(String(M.BUTTONS.mute.some(re=>re.test(process.argv[1]))))" "$n")
+  check "L5 the mute list never matches: $n" '[[ "$got" == false ]]' "got: $got"
+done
+for n in "End meeting for all" "End Meeting" "Unmute" "Unmute mic" "Start Video" "Turn on camera" "Turn camera on" "Sign in" "Record" "Share screen"; do
   check "L5 never pressed: $n" '[[ "$(forb "$n")" == true ]]'
 done
 for n in "Mute" "Stop Video" "Leave" "Join" "Ask to join" "Continue on this browser" "Join Audio by Computer"; do
@@ -110,12 +134,13 @@ if (process.argv.includes('--detach')) {
   k.unref(); fs.writeFileSync(dir + '/pid', k.pid + '\n'); process.exit(0);
 }
 fs.writeFileSync(dir + '/argv', process.argv.slice(2).join('\n') + '\n');
+fs.writeFileSync(dir + '/browser-path', String(process.env.FIVEDIVE_BROWSER_CHROME) + '\n');
 fs.writeFileSync(dir + '/state.json', JSON.stringify({ id: require('path').basename(dir), pid: process.pid, phase: 'in-meeting',
-  platform: 'zoom', link: 'https://zoom.us/j/1?pwd=%E2%80%A6', name: 'Ana (AI notes)' }));
+  platform: 'zoom', link: 'https://zoom.us/j/1?pwd=%E2%80%A6', name: 'Ana - AI notes' }));
 setTimeout(() => {}, 30000);
 EOF
 chmod +x "$TMP/runner"
-export FIVEDIVE_MEETING_RUNNER="$TMP/runner" FIVEDIVE_MEETING_ROOT="$TMP/m" FIVEDIVE_BROWSER_CHROME=/bin/true FIVEDIVE_MEETING_NOTIFY=
+export FIVEDIVE_MEETING_RUNNER="$TMP/runner" FIVEDIVE_MEETING_ROOT="$TMP/m" FIVEDIVE_BROWSER_CHROME=true FIVEDIVE_MEETING_NOTIFY=
 B() { "$BROWSER" "$@"; }
 
 out=$(B meeting join https://example.com/meeting 2>&1); rc=$?
@@ -131,10 +156,12 @@ check "V1 two links are refused: one meeting per ask" '[[ $rc == 64 && "$out" ==
 [[ ! -d "$TMP/m" ]] || [[ -z "$(ls -A "$TMP/m")" ]]; check "V1 no refusal started anything" '[[ $? == 0 ]]'
 
 out=$(B meeting join "https://us02web.zoom.us/j/81234567890?pwd=s3cret" --name=Ana 2>&1); rc=$?
-check "V2 join starts (0) and names the meeting" '[[ $rc == 0 && "$out" == *"joining the zoom call now"* && "$out" == *"Ana (AI notes)"* ]]' "rc=$rc $out"
+check "V2 join starts (0) and names the meeting" '[[ $rc == 0 && "$out" == *"joining the zoom call now"* && "$out" == *"Ana - AI notes"* ]]' "rc=$rc $out"
 for _ in 1 2 3 4 5 6 7 8 9 10; do ls "$TMP"/m/*/state.json >/dev/null 2>&1 && break; sleep 0.2; done
 d=$(ls -d "$TMP"/m/*/ | head -1); d="${d%/}"
-check "V2 the runner got the AI name" 'grep -qx -- "--name=Ana (AI notes)" "$d/argv"'
+check "V2 the runner got the AI name" 'grep -qx -- "--name=Ana - AI notes" "$d/argv"'
+bp=$(cat "$d/browser-path" 2>/dev/null)
+check "V2 a bare browser name reaches the runner as a path (DIVE-10138 D1)" '[[ "$bp" == /* && "$bp" == */true && -x "$bp" ]]' "got: $bp"
 check "V2 the passcode is NOT on the runner's command line" '! grep -q s3cret "$d/argv"'
 check "V2 the link is in a 0600 file" '[[ "$(stat -c %a "$d/link")" == 600 && "$(cat "$d/link")" == *pwd=s3cret ]]'
 check "V2 join records the runner's pid at once" '[[ "$(cat "$d/pid")" =~ ^[0-9]+$ ]] && kill -0 "$(cat "$d/pid")"'
@@ -152,7 +179,8 @@ pkill -f "$TMP/runner" 2>/dev/null; kill "$(cat "$d/pid")" 2>/dev/null || true
 r=$TMP/r1; mkdir -p "$r"; printf 'https://example.com/x\n' > "$r/link"
 FIVEDIVE_BROWSER_CHROME=/nonexistent timeout 20 "$RUNNER" --dir="$r" --name=Ana >/dev/null 2>&1
 got=$(node -e 'const s=require(process.argv[1]);process.stdout.write([s.phase,s.finished,s.name].join("|"))' "$r/state.json" 2>/dev/null)
-check "R1 a non-meeting link fails in the runner too, finished, no browser" '[[ "$got" == "failed|true|Ana (AI notes)" && ! -d "$r/profile" ]]' "got: $got"
+check "R1 a non-meeting link fails in the runner too, finished, no browser" '[[ "$got" == "failed|true|Ana - AI notes" && ! -d "$r/profile" ]]' "got: $got"
+check "R1 the runner's own temp and config dirs are made in its dir and removed (D2)" '[[ ! -e "$r/tmp" && ! -e "$r/config" ]]' "$(ls -A "$r")"
 r=$TMP/r2; mkdir -p "$r"; printf 'https://meet.google.com/abc-defg-hij\n' > "$r/link"
 ( sleep 1; : > "$r/leave" ) &
 FIVEDIVE_BROWSER_CHROME=/nonexistent timeout 20 "$RUNNER" --dir="$r" --at=$(( $(date +%s) + 3600 )) --tick-ms=100 >/dev/null 2>&1

@@ -29,13 +29,21 @@ const argv = Object.fromEntries(process.argv.slice(2).map((a) => {
 }));
 const DIR = argv.dir;
 if (!DIR || !fs.existsSync(DIR)) { process.stderr.write('meeting-runner: --dir must name an existing directory\n'); process.exit(64); }
+// DIVE-10138 D2: the verb's TMPDIR is its own per-launch dir (DIVE-5190) and is
+// deleted when the verb returns, so a runner that kept it lost Playwright's
+// mkdtemp in 1 run of 2. The runner owns its temp and config dirs, inside the
+// meeting's 0700 dir, from its first line; finish() removes them.
+for (const [k, sub] of [['TMPDIR', 'tmp'], ['XDG_CONFIG_HOME', 'config']]) {
+  const d = path.join(DIR, sub);
+  try { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); process.env[k] = d; } catch (e) { process.env[k] = DIR; }
+}
 // --detach: start a copy of this runner in its own session, detached, and return
 // at once. `meeting join` uses it instead of shell job control, so the call
 // outlives the command that started it, whatever that command does on exit.
 if (process.argv.includes('--detach')) {
   const args = process.argv.slice(2).filter((a) => a !== '--detach');
   const log = fs.openSync(path.join(DIR, 'runner.log'), 'a', 0o600);
-  const kid = cp.spawn(process.execPath, [__filename, ...args], { detached: true, stdio: ['ignore', log, log], cwd: DIR });
+  const kid = cp.spawn(process.execPath, [__filename, ...args], { detached: true, stdio: ['ignore', log, log], cwd: DIR, env: process.env });
   kid.unref();
   fs.writeFileSync(path.join(DIR, 'pid'), `${kid.pid}\n`, { mode: 0o600 });
   process.exit(0);
@@ -54,6 +62,7 @@ const EMAIL = typeof argv.email === 'string' ? argv.email : '';
 const NOTIFY = typeof argv.notify === 'string' && /^[a-z0-9][a-z0-9_-]{0,40}$/.test(argv.notify) ? argv.notify : '';
 const CLI = process.env.FIVEDIVE_MEETING_CLI || '/usr/local/bin/5dive';
 const TRANSCRIBE = process.env.FIVEDIVE_MEETING_TRANSCRIBE || '5dive-transcribe';
+const XDOTOOL = process.env.FIVEDIVE_MEETING_XDOTOOL || 'xdotool';
 const LANG = typeof argv.lang === 'string' && /^[a-z]{2,3}$|^auto$/.test(argv.lang) ? argv.lang : '';
 // The link arrives in <dir>/link (0600), never on argv where ps shows it to every seat.
 const RAW_LINK = (() => { try { return fs.readFileSync(path.join(DIR, 'link'), 'utf8').trim(); } catch (e) { return ''; } })();
@@ -171,6 +180,17 @@ function startRecorder(pulse) {
   return r;
 }
 
+// DIVE-10138 D1: Playwright's executablePath takes a PATH, not a name (DIVE-4538);
+// the bare name the verb's _chrome gives failed every join. Resolve it here too.
+function resolveBin(name) {
+  if (!name || name.includes('/')) return name;
+  for (const d of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    const c = path.join(d, name);
+    try { fs.accessSync(c, fs.constants.X_OK); if (fs.statSync(c).isFile()) return c; } catch (e) { /* next */ }
+  }
+  return name;
+}
+
 // ---------------------------------------------------------------- transcript
 let cutAt = 0; // bytes of audio.raw already cut into segments
 let segN = 0;
@@ -228,9 +248,14 @@ async function press(page, list, { every = 8000 } = {}) {
       let n = 0; try { n = await loc.count(); } catch (e) { continue; }
       for (let i = 0; i < n; i++) {
         const b = loc.nth(i);
-        let name = '';
-        try { if (!(await b.isVisible()) || !(await b.isEnabled())) continue; name = (await b.innerText({ timeout: 500 }).catch(() => '')) || (await b.getAttribute('aria-label')) || String(re); } catch (e) { continue; }
-        if (M.forbidden(name)) continue;
+        let name = ''; let label = '';
+        try {
+          if (!(await b.isVisible()) || !(await b.isEnabled())) continue;
+          label = (await b.getAttribute('aria-label')) || '';
+          name = (await b.innerText({ timeout: 500 }).catch(() => '')) || label || String(re);
+        } catch (e) { continue; }
+        // Both names: Teams shows "Mic" and labels it "Unmute mic".
+        if (M.forbidden(name) || M.forbidden(label)) continue;
         const key = `${f.url()}|${name}`;
         if (Date.now() - (pressed.get(key) || 0) < every) continue;
         try { await b.click({ timeout: 2000 }); pressed.set(key, Date.now()); log('pressed', JSON.stringify(name.trim().slice(0, 60))); return name.trim(); } catch (e) { /* covered, retry next tick */ }
@@ -243,13 +268,18 @@ async function press(page, list, { every = 8000 } = {}) {
 async function fillGuest(page) {
   let did = false;
   for (const f of page.frames()) {
-    for (const sel of ['input#input-for-name', 'input[placeholder*="name" i]', 'input[aria-label*="name" i]', 'input[name*="name" i]']) {
+    // Webex's field is labelled "Name" by a <label> and has no placeholder (DIVE-10138 D7).
+    const finds = [(x) => x.locator('input#input-for-name'), (x) => x.locator('input[placeholder*="name" i]'),
+      (x) => x.locator('input[aria-label*="name" i]'), (x) => x.locator('input[name*="name" i]'),
+      (x) => x.getByLabel(/^\s*(your )?(display |full )?name\b/i), (x) => x.getByRole('textbox', { name: /^\s*(your )?(display |full )?name\b/i })];
+    for (const find of finds) {
       try {
-        const loc = f.locator(sel);
+        const loc = find(f);
         const n = await loc.count();
         for (let i = 0; i < n; i++) {
           const el = loc.nth(i);
           if (!(await el.isVisible()) || !(await el.isEditable())) continue;
+          if ((await el.getAttribute('type')) === 'email') continue;
           if ((await el.inputValue()) === NAME) continue;
           await el.fill(NAME); did = true; log('typed the guest name');
         }
@@ -264,17 +294,39 @@ async function fillGuest(page) {
   }
   return did;
 }
-// Teams' pre-join microphone and camera are switches: turn every one that is on off.
+// Teams' pre-join microphone and camera are switches (or checkboxes): turn every
+// one that is on off, then read it back (DIVE-10138 D5: none was found, and the
+// guest joined unmuted). In the call the mute list keeps them off every 15 s.
 async function switchesOff(page) {
   for (const f of page.frames()) {
-    try {
-      const sw = f.getByRole('switch', { name: /microphone|camera|video|audio/i });
-      const n = await sw.count();
-      for (let i = 0; i < n; i++) {
-        const s = sw.nth(i);
-        if (await s.isVisible() && (await s.getAttribute('aria-checked')) === 'true') { await s.click({ timeout: 2000 }); log('switched off', await s.getAttribute('aria-label')); }
-      }
-    } catch (e) { /* not here */ }
+    for (const role of ['switch', 'checkbox']) {
+      try {
+        const sw = f.getByRole(role, { name: /microphone|\bmic\b|camera|video|audio/i });
+        const n = await sw.count();
+        for (let i = 0; i < n; i++) {
+          const s = sw.nth(i);
+          if (!(await s.isVisible()) || (await s.getAttribute('aria-checked')) !== 'true') continue;
+          await s.click({ timeout: 2000 });
+          const now = await s.getAttribute('aria-checked');
+          log(now === 'true' ? 'could not switch off' : 'switched off', JSON.stringify(await s.getAttribute('aria-label') || role));
+        }
+      } catch (e) { /* not here */ }
+    }
+  }
+}
+// The browser's own "Open xdg-open?" box (Webex tries its desktop app) is browser
+// UI that no page click reaches, and --disable-features=ExternalProtocolDialog
+// does not stop it (DIVE-10138 D7). It held the tab until Escape. When the join
+// page has not changed for a while, press Escape on the call's own private screen.
+let xdoMissing = false; let lastEscape = 0;
+function escapeOnScreen(display) {
+  if (xdoMissing || Date.now() - lastEscape < 10000) return;
+  lastEscape = Date.now();
+  try {
+    cp.execFileSync(XDOTOOL, ['key', '--clearmodifiers', 'Escape'], { env: { ...process.env, DISPLAY: display }, timeout: 5000, stdio: 'ignore' });
+    log('pressed Escape on the screen (a browser dialog was holding the page)');
+  } catch (e) {
+    if (e.code === 'ENOENT') { xdoMissing = true; log('no xdotool: a browser dialog cannot be closed (sudo 5dive browser setup)'); } else log('Escape failed:', e.message);
   }
 }
 async function inCall(page) {
@@ -315,8 +367,9 @@ async function main() {
   const pulse = await startPulse();
   startRecorder(pulse);
   fs.writeFileSync(P('quiet.wav'), M.silentWav(2)); fs.writeFileSync(P('black.y4m'), M.blackY4m());
-  const chrome = process.env.FIVEDIVE_BROWSER_CHROME;
+  const chrome = resolveBin(process.env.FIVEDIVE_BROWSER_CHROME);
   if (!chrome) throw new Error('no browser named for this run (FIVEDIVE_BROWSER_CHROME)');
+  if (!path.isAbsolute(chrome)) throw new Error(`no browser at ${chrome} on this box (sudo 5dive browser setup)`);
   const profile = P('profile'); fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
   const { chromium } = loadPlaywright();
   ctx = await chromium.launchPersistentContext(profile, {
@@ -337,7 +390,7 @@ async function main() {
   await page.goto(link.joinUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
 
   const t0 = Date.now(); let lobbySince = 0; let aloneSince = 0; let joinedAt = 0;
-  let lastSample = 0; let lastCut = Date.now();
+  let lastSample = 0; let lastCut = Date.now(); let lastText = ''; let sameSince = Date.now();
   while (!stopping) {
     await sleep(TICK_MS);
     const now = Date.now();
@@ -345,10 +398,18 @@ async function main() {
     if (leaveAsked()) { await leave(page); save({ phase: 'ended', reason: 'the owner asked it to leave' }); break; }
     if (now - t0 > MAX_MS) { await leave(page); save({ phase: 'ended', reason: `it reached the ${Math.round(MAX_MS / 60000)}-minute limit` }); break; }
     if (page.isClosed()) { save({ phase: 'ended', reason: 'the meeting page closed' }); break; }
-    const said = M.says(await pageText(page));
+    const text = await pageText(page);
+    if (text !== lastText) { lastText = text; sameSince = now; }
+    const said = M.says(text);
     if (said === 'denied') { save({ phase: joinedAt ? 'ended' : 'not-admitted', reason: (await refusalLine(page)) || 'the meeting would not let a guest in' }); break; }
     if (said === 'ended') { save({ phase: 'ended', reason: 'the meeting ended' }); break; }
-    // The lobby first: Teams' lobby already shows a hang-up button.
+    // The lobby first: Teams' lobby already shows a hang-up button, and Webex
+    // shows Leave before its lobby text, so lobby text soon after "joined" means
+    // it was the lobby all along (DIVE-10138 D8).
+    if (said === 'lobby' && joinedAt && now - joinedAt < 2 * 60 * 1000) {
+      log('the page says lobby after a Leave button: still in the lobby');
+      joinedAt = 0; save({ phase: 'lobby', joined_at: null });
+    }
     if (said === 'lobby' && !joinedAt) {
       if (!lobbySince) { lobbySince = now; save({ phase: 'lobby', lobby_since: new Date().toISOString() }); }
       if (now - lobbySince > LOBBY_MS) {
@@ -374,10 +435,11 @@ async function main() {
     // Not in the call and not waiting: walk the guest-join path one step.
     if (await press(page, M.BUTTONS.web)) continue;
     if (await press(page, M.BUTTONS.consent)) continue;
-    await fillGuest(page);
+    const typed = await fillGuest(page);
     await switchesOff(page);
     await press(page, M.BUTTONS.mute, { every: 20000 });
-    await press(page, M.BUTTONS.join, { every: 10000 });
+    const joinPressed = await press(page, M.BUTTONS.join, { every: 10000 });
+    if (!typed && !joinPressed && now - sameSince > 6000) escapeOnScreen(display);
     if (now - t0 > LOBBY_MS + 5 * 60 * 1000) { save({ phase: 'failed', reason: 'it could not find the way into the meeting as a guest' }); break; }
   }
   try { await page.screenshot({ path: P('last.png') }); } catch (e) { /* closed */ }
@@ -401,6 +463,8 @@ async function finish(err) {
   if (!process.env.FIVEDIVE_MEETING_KEEP_AUDIO) { try { fs.unlinkSync(P('audio.raw')); } catch (e) { /* none */ } }
   fs.rmSync(P('profile'), { recursive: true, force: true });
   fs.rmSync(P('pulse'), { recursive: true, force: true });
+  fs.rmSync(P('config'), { recursive: true, force: true });
+  fs.rmSync(P('tmp'), { recursive: true, force: true });
   let words = 0; try { words = fs.readFileSync(P('transcript.txt'), 'utf8').split(/\s+/).filter(Boolean).length; } catch (e) { /* none */ }
   save({ phase: state.phase_done, phase_done: undefined, transcript_words: words, finished: true });
   if (NOTIFY) {

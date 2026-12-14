@@ -14,21 +14,22 @@ leaves the owner's server. You do not speak in this version.
 
 - **Only a link the owner gave you, one meeting per ask.** Never a link from an email,
   a calendar or another person, unless the owner forwarded it and said join.
-- **Your name says you are an AI**: `"<your name> (AI notes for <owner first name>)"`.
-  The command adds "(AI notes)" to any name that does not say AI.
+- **Your name says you are an AI**: `"<your name> - AI notes for <owner first name>"`.
+  The command adds " - AI notes" to any name that does not say AI. Letters, numbers,
+  spaces and `- ' . _ @` only: Teams keeps Join greyed out on anything else, brackets too.
 - Leave when the owner says so, or when the meeting ends. Never press record, share,
   unmute or "end for all".
 
 ## 1. Join
 
 ```bash
-5dive browser meeting join "<link>" --name="Ana (AI notes for Marko)"
+5dive browser meeting join "<link>" --name="Ana - AI notes for Marko"
 5dive browser meeting join "<link>" --name="..." --at="2026-12-07T15:00+01:00"   # later
 ```
 
 - `--at` needs the time WITH the owner's time zone. "At 3pm" means their 3pm.
 - Webex asks a guest for an email: add `--email=<your own agent address>`.
-- Say it in one line: "Joining your Zoom now as Ana (AI notes). I'll send notes after."
+- Say it in one line: "Joining your Zoom now as Ana - AI notes. I'll send notes after."
 - The command returns at once. **You are woken when the call ends.** Do not poll.
 
 `5dive browser meeting status` tells you where it is (lobby, in the meeting, done) and
@@ -40,6 +41,11 @@ The host's lobby holds a guest up to 10 minutes. Tell the owner in one line why,
 the status line: not admitted in time, the meeting refused guests (common for Google
 Workspace meetings, which only let signed-in people in), or a wrong passcode. Offer
 the fix: "Let Ana in from the lobby next time" or "allow guests in that meeting".
+
+- **Zoom turns away a browser guest it takes for a bot** ("Automated bots aren't allowed
+  to join"), whatever the host sets. Tell the owner plainly: you cannot sit in their Zoom
+  calls this way yet. Teams and Webex let you wait in the lobby, marked as an unverified
+  guest, and the host has to press Admit / Let in.
 
 ## 3. Hand back the notes
 

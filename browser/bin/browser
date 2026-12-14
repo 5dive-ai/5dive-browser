@@ -2280,14 +2280,17 @@ _stack_install_x() {
 # DIVE-10136: `meeting join` hears a call through a private PulseAudio sink and
 # records it with parec. Best effort and outside the four steps: a box without
 # them still browses; only `meeting join` refuses, and names this setup.
+# xdotool closes the browser's own "Open xdg-open?" box that Webex raises on the
+# call's private screen (DIVE-10138 D7); without it a join still runs.
 _stack_install_sound() {
   local pk=()
   _have pulseaudio || pk+=(pulseaudio)
   _have parec      || pk+=(pulseaudio-utils)
+  _have xdotool    || pk+=(xdotool)
   (( ${#pk[@]} )) || return 0
   _stack_say "installing ${pk[*]} for meeting notes (apt)..."
   _stack_apt_update; _stack_apt install "${pk[@]}" || true
-  { _have pulseaudio && _have parec; } && _stack_say "installed ${pk[*]}" \
+  { _have pulseaudio && _have parec && _have xdotool; } && _stack_say "installed ${pk[*]}" \
     || _stack_warn "could not install ${pk[*]}: the agent cannot sit in meetings until it is (apt-get install ${pk[*]})"
   return 0
 }
@@ -16215,7 +16218,7 @@ cmd_meeting() {
           *) [[ -z "$url" ]] || die "$E_USAGE" "meeting join takes ONE link: one meeting per ask"; url="$a" ;;
         esac
       done
-      [[ -n "$url" ]] || die "$E_USAGE" "usage: 5dive browser meeting join <link> [--name=\"Ana (AI notes for Marko)\"] [--at=<time>]"
+      [[ -n "$url" ]] || die "$E_USAGE" "usage: 5dive browser meeting join <link> [--name=\"Ana - AI notes for Marko\"] [--at=<time>]"
       local checked why
       if ! checked=$(node -e 'const M=require(process.argv[1]);const r=M.classify(process.argv[2]);if(r.error){process.stdout.write(r.error);process.exit(2)}process.stdout.write(r.platform+"\n"+M.displayName(process.argv[3]))' "$lib" "$url" "$name"); then
         die "$E_USAGE" "meeting join: ${checked:-that link could not be read}"
@@ -16232,6 +16235,10 @@ cmd_meeting() {
       [[ -z "$email" || "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[a-z]{2,}$ ]] || die "$E_USAGE" "meeting join: --email=$email is not an email address"
       local browser_bin="${FIVEDIVE_BROWSER_CHROME:-}"
       [[ -n "$browser_bin" ]] || browser_bin=$(_chrome) || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
+      # PLAYWRIGHT TAKES A PATH, NOT A NAME (DIVE-4538): _chrome answers a bare
+      # word, and every join failed on it (DIVE-10138 D1). The runner resolves it too.
+      [[ "$browser_bin" == */* ]] || browser_bin=$(command -v -- "$browser_bin") \
+        || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
       if [[ -z "${FIVEDIVE_MEETING_RUNNER:-}" ]]; then
         _have Xvfb || die "$E_UNAVAILABLE" "this box has no virtual screen for the call. $SETUP_CMD"
         { _have pulseaudio && _have parec; } || die "$E_UNAVAILABLE" "this box has no sound server to hear the call with. $SETUP_CMD"
@@ -16287,9 +16294,11 @@ cmd_meeting() {
     ""|-h|--help|help)
       cat <<'USAGE'
 5dive browser meeting: sit in the owner's call and take notes (Zoom, Teams, Meet, Webex)
-  5dive browser meeting join <link> [--name="Ana (AI notes for Marko)"] [--at=<time>] [--lang=en] [--email=<addr>]
+  5dive browser meeting join <link> [--name="Ana - AI notes for Marko"] [--at=<time>] [--lang=en] [--email=<addr>]
       joins as a guest in a fresh browser with no logins; camera off, muted; waits up to
-      10 min in the lobby. The name always says AI. --at waits for that time (with zone).
+      10 min in the lobby. The name always says AI, and keeps only letters, numbers,
+      spaces and - ' . _ @ (Teams refuses the rest). --at waits for that time (with zone).
+      Zoom turns away browser guests it takes for bots: that comes back as "not let in".
       --email only for Webex, which asks a guest for one.
   5dive browser meeting status [<id>] [--json]   where it is, and what the call cost the box
   5dive browser meeting leave [<id>]             leave now; the transcript is written after

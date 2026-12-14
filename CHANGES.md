@@ -9,7 +9,7 @@ that file stays where it is.
 ## Unreleased
 
 ### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
-- `5dive browser meeting join <link> --name="Ana (AI notes for Marko)"` joins the call as a guest
+- `5dive browser meeting join <link> --name="Ana - AI notes for Marko"` joins the call as a guest
   in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
   to join", Webex "join from browser"), in a fresh browser profile made for that call and
   deleted after it. It never holds a login. Camera off and microphone muted, with a silent fake
@@ -29,6 +29,13 @@ that file stays where it is.
 - `5dive browser setup` also installs the sound server (pulseaudio, pulseaudio-utils), best
   effort and outside the four browser steps.
 - Tests: `tests/browser_meeting_unit.sh`, and the setup harness grades the sound step.
+- From the real-meeting run on a box (DIVE-10138): the browser is passed as a path (every join
+  failed on a bare name); the runner keeps its own temp dir (the command's was deleted under
+  it); the name keeps only letters, numbers, spaces and `- ' . _ @`, because Teams greys out Join
+  on brackets; Teams' "Someone will let you in shortly" and Webex's lobby read as lobby, also
+  after a Leave button showed; Teams' "Mute mic" and "Turn camera off" are pressed; Zoom's
+  "Automated bots aren't allowed" reads as not let in at once; Webex's Name field is found by
+  its label; and the browser's "Open xdg-open?" box is closed with Escape (setup adds xdotool).
 
 ### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.112.0
 - The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
