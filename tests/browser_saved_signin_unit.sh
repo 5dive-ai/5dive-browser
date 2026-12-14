@@ -16,7 +16,8 @@
 #   N2 act typing the Vault login's saved fields: proceeds, the values are typed
 #   N3 act with no saved field: refused as logged out, nothing typed
 #   N4 shot and read of the same page: refused as before
-#   N5 snapshot of a page that is not the sign-in: refused
+#   N5 snapshot of a page that is not the sign-in (its host and its query may read
+#      as one; only the path counts): refused
 #   N6 no Vault login for the site: snapshot and the saved act both refused, as today
 #   N7 an act typing ANOTHER saved login: refused
 #   N8 NEGATIVE CONTROL: 5dive-browser main before this fix refuses N1 and N2
@@ -86,7 +87,12 @@ arm 'N0 (anchor) the stub was extracted, recording fill values' yes \
 export NODE_PATH="$PWROOT/node_modules"
 export PWREC="$TMP/pw.jsonl"; : > "$PWREC"
 export PWHTML="$SIGNIN_DOM" PWTEXT="Sign in" PWURL="https://$SITE/login"
-printf '%s\n' '{"nodes":[{"ref":"textbox/User","role":"textbox","name":"User"},{"ref":"button/Sign in","role":"button","name":"Sign in"}],"marker":"m-1"}' > "$TMP/walk.json"
+# The stub's snapshot takes its document from the walk's own "html" (as T26 in the
+# main suite does): a walk with none is a capture with no document, refused 69.
+jq -n --arg html "$SIGNIN_DOM" --arg url "https://$SITE/login" '{
+  nodes: [ {ref:"textbox/User", role:"textbox", name:"User", tag:"input"},
+           {ref:"button/Sign in", role:"button", name:"Sign in", tag:"button"} ],
+  marker: "m-1", title: "Sign in", url: $url, html: $html }' > "$TMP/walk.json"
 export PWWALK="$TMP/walk.json"
 
 # The Vault's list (fake 5dive CLI): one login bound to the site, or nothing.
@@ -126,6 +132,7 @@ arm 'N1a snapshot of the sign-in page with a Vault login: exits 0' 0 "$RC"
 arm 'N1b ...and says the site is logged out, names the login, and the way back to the owner' 'yes yes yes' \
   "$(has 'proceeds for the sign-in only' "$ERR") $(has '"site-login"' "$ERR") $(has "connect-request $SITE --saved-failed" "$ERR")"
 arm 'N1c ...the Vault was asked' yes "$(grep -qx -- '--json secret saved ls' "$FAKE5_LOG" 2>/dev/null && echo yes || echo no)"
+arm 'N1d ...and the sign-in page was captured as evidence' yes "$(grep -l 'action="/login"' "$TMP"/snap.*/page.html >/dev/null 2>&1 && echo yes || echo no)"
 
 # ---- N2 act typing the Vault login
 ACT "$BROWSER" "$SAVED_STEPS"
@@ -145,7 +152,9 @@ arm 'N4b read of the sign-in page: refused as logged out (75)' "75 yes" "$RC $(h
 
 # ---- N5 snapshot of a page that is not the sign-in
 SNAP "$BROWSER" "https://$SITE/orders"
-arm 'N5 snapshot of another page of the logged-out site: refused (75)' "75 yes" "$RC $(has "$LOGGEDOUT" "$ERR")"
+arm 'N5a snapshot of another page of the logged-out site: refused (75), though its host reads signin' "75 yes" "$RC $(has "$LOGGEDOUT" "$ERR")"
+SNAP "$BROWSER" "https://$SITE/orders?next=/login"
+arm 'N5b ...and so is one whose query only names the sign-in' "75 yes" "$RC $(has "$LOGGEDOUT" "$ERR")"
 
 # ---- N7 an act typing another site's saved login
 ACT "$BROWSER" "$OTHER_STEPS"

@@ -14,7 +14,8 @@ that file stays where it is.
   "google.com is logged out … A person clears this". On a site with an adapter the login check
   reads logged out exactly when the agent needs to sign in, so the owner was asked anyway.
 - While the Vault holds a login for the site, a logged-out site now lets two things through:
-  `snapshot` of its sign-in page (its probe page, a sign-in URL, or Google's accounts pages) and an
+  `snapshot` of its sign-in page (its probe page, a URL whose path reads as a sign-in, or Google's
+  accounts pages; a host or a query that names a sign-in does not count) and an
   `act` that types a saved field of that login. Each says so on stderr, with `--saved-failed` as
   the way back to the owner. `shot`, `read`, `links`, `tree`, `run` and any act without a saved
   field still refuse, as does everything when the Vault holds no login for the site.
