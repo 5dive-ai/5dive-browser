@@ -19,6 +19,9 @@
 #      H3 the agent's next act is refused while it is open
 #      H4 --status says open; --close hands it back, and the act lands
 #      H5 no live browser for the site: refused, naming the way to open the page
+#      H6 a box with a web front, and the window in this seat's own profile (the
+#         owner's link opens only the box's browser): refused before anything is
+#         paused, naming connect-request --challenge
 #      M1 mutation: the pre-fix `_site_is_input || die` restored, H1 is red
 #   V  the viewer and serve, with stand-ins (a fake daemon whose `title` names
 #      the tab's address, a fake plain Chrome that records the page it opened,
@@ -109,7 +112,7 @@ export FIVEDIVE_BROWSER_PROFILE_ROOT="$TMP/pr" FIVEDIVE_BROWSER_ADAPTER_DIR="$TM
 export FIVEDIVE_BROWSER_SESSION_ROOT="$TMP/rv" FIVEDIVE_BROWSER_CLI="$TMP/no-5dive-cli"
 export FIVEDIVE_BROWSER_TMP_ROOT="$TMP/tmproot" FIVEDIVE_BROWSER_AUTO_PROPOSE=0
 export FIVEDIVE_BROWSER_DRIVE_DEFAULT_FILE="$TMP/drive-default" FIVEDIVE_BROWSER_APPROVAL_POLICY="$TMP/no-policy.json"
-export FIVEDIVE_BROWSER_CONNECT_PRIV="$TMP/fake-priv"
+export FIVEDIVE_BROWSER_CONNECT_PRIV="$TMP/fake-priv" FIVEDIVE_PROVISIONING_ENV="$TMP/no-provisioning.env"
 printf '#!/usr/bin/env bash\n{ printf "%%s " "$*"; tr "\\0" "|"; echo; } >> "%s/priv.rec"\n' "$TMP" > "$TMP/fake-priv"
 chmod +x "$TMP/fake-priv"; : > "$TMP/priv.rec"
 SEAT="$(id -un)"
@@ -143,6 +146,12 @@ arm 'H4 --close hands it back, and the agent'"'"'s act lands in the same tab' "0
 o=$("$BROWSER" handoff example.org --no-ask 2>&1); rc=$?
 arm 'H5 no live browser for the site: refused (69), naming how to open the page, never a login' "69 yes no" \
   "$rc $(yn grep -q 'no example.org browser is open right now' <<<"$o") $(yn grep -q 'not in input mode' <<<"$o")"
+
+printf 'FIVE_DOMAIN=box.example.5dive.ai\n' > "$TMP/provisioning.env"
+o=$(FIVEDIVE_PROVISIONING_ENV="$TMP/provisioning.env" FIVEDIVE_BROWSER_BOX_SEAT=boxseat "$BROWSER" handoff "$SITE" 2>&1); rc=$?
+st=$(call "$TMP/h.sock" <<<'{"op":"hand","act":"status"}')
+arm 'H6 hosted box, the window in this seat'"'"'s own profile: refused (69), nothing paused, nobody asked' "69 false yes 1" \
+  "$rc $(jq -r '.open|tostring' <<<"$st") $(yn grep -q "connect-request $SITE --challenge" <<<"$o") $(wc -l < "$TMP/priv.rec" | tr -d ' ')"
 
 # M1: the refusal this row removed, put back. H1's call must go red on it.
 mkdir -p "$TMP/mut"; cp -r "$ROOT/browser" "$TMP/mut/"
