@@ -16264,10 +16264,14 @@ cmd_meeting() {
       ;;
     status)
       local id json=0 a ids=()
+      [[ "${FIVEDIVE_JSON_MODE:-0}" == 1 ]] && json=1  # the CLI strips a global --json and forwards it as this (DIVE-9530)
       for a in "$@"; do case "$a" in --json) json=1 ;; *) ids+=("$a") ;; esac; done
       id=$(_meeting_pick "${ids[0]:-}") || exit $?
       local f; f="$(_meeting_root)/$id/state.json"
-      [[ -f "$f" ]] || { printf '%s: starting\n' "$id"; return 0; }
+      if [[ ! -f "$f" ]]; then
+        if (( json )); then jq -cn --arg id "$id" '{id:$id, phase:"starting"}'; else printf '%s: starting\n' "$id"; fi
+        return 0
+      fi
       if (( json )); then cat "$f"; echo; return 0; fi
       node -e '
         const s=require(process.argv[1]); const m=s.metrics||{};

@@ -41,7 +41,8 @@ that file stays where it is.
   "Microphone is currently unmuted - click to mute" and "Sending video is currently enabled -
   click to disable" are pressed. Such a label is judged by its action after "click to", so
   "click to unmute" and "click to enable" are never pressed. A browser name that is also a shell
-  builtin still resolves to a path (`type -P`).
+  builtin still resolves to a path (`type -P`). `meeting status` answers JSON under
+  `5dive browser --json` too (FIVEDIVE_JSON_MODE), like every other `--json` verb.
 
 ### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.112.0
 - The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
