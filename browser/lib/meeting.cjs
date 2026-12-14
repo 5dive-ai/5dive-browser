@@ -164,7 +164,10 @@ const BUTTONS = {
   // Teams' in-call buttons are "Mute mic" and "Turn camera off" (DIVE-10138 D5).
   mute: [/^mute( microphone| my microphone| audio)?$/i, /^mute mic\b/i, /^turn off (my )?(mic|microphone)\b/i,
     /^stop video$/i, /^turn (my )?camera off\b/i, /^turn off (my )?(camera|video)\b/i, /^(camera|video) off$/i,
-    /^stop (my )?video$/i],
+    /^stop (my )?video$/i,
+    // Webex names each button by its STATE, then the action (DIVE-10626 D10).
+    /^microphone is currently unmuted\s*-\s*click to mute$/i,
+    /^sending video is currently enabled\s*-\s*click to disable$/i],
   join: [/^join( now| meeting| as (a )?guest| anyway)?$/i, /^ask to join$/i, /^join call$/i],
   // Zoom's web client plays the call only after "join audio by computer".
   audio: [/^join audio by computer$/i, /^join with computer audio$/i, /^computer audio$/i, /^join audio$/i],
@@ -174,9 +177,14 @@ const BUTTONS = {
 };
 
 // A button name we must never press, whatever list it matched.
+// Webex's "Microphone is currently unmuted - click to mute" is judged by the action
+// after "click to" alone: its state half says "unmuted", and pressing it MUTES.
 function forbidden(name) {
-  return /end (meeting )?for all|end meeting|start (my )?video|unmute|turn on (my )?(camera|mic|microphone|video)|turn (my )?(camera|mic|microphone|video) on|sign in|record|share/i
-    .test(String(name || ''));
+  const s = String(name || '');
+  const action = /\bclick to\b(.*)$/i.exec(s);
+  const judged = action ? `click to${action[1]}` : s;
+  return /end (meeting )?for all|end meeting|start (my )?video|unmute|turn on (my )?(camera|mic|microphone|video)|turn (my )?(camera|mic|microphone|video) on|click to (enable|start|turn on)|sign in|record|share/i
+    .test(judged);
 }
 
 // ---- the two files Chrome is fed in place of a mic and a camera ----------

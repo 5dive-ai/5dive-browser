@@ -239,12 +239,16 @@ async function pageText(page) {
   return all;
 }
 // Press the first visible, enabled button whose name matches, in any frame.
+// Two ways to match: the accessible name, and the visible text. Webex's Join is
+// named "Join meeting <room>, Please complete the required fields" and shows
+// "Join meeting", so only its text matches (DIVE-10626 D9).
 const pressed = new Map();
 async function press(page, list, { every = 8000 } = {}) {
   for (const f of page.frames()) {
     for (const re of list) {
+     for (const by of ['name', 'text']) {
       let loc;
-      try { loc = f.getByRole('button', { name: re }); } catch (e) { continue; }
+      try { loc = by === 'name' ? f.getByRole('button', { name: re }) : f.getByRole('button').filter({ hasText: re }); } catch (e) { continue; }
       let n = 0; try { n = await loc.count(); } catch (e) { continue; }
       for (let i = 0; i < n; i++) {
         const b = loc.nth(i);
@@ -260,6 +264,7 @@ async function press(page, list, { every = 8000 } = {}) {
         if (Date.now() - (pressed.get(key) || 0) < every) continue;
         try { await b.click({ timeout: 2000 }); pressed.set(key, Date.now()); log('pressed', JSON.stringify(name.trim().slice(0, 60))); return name.trim(); } catch (e) { /* covered, retry next tick */ }
       }
+     }
     }
   }
   return null;

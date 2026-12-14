@@ -12,7 +12,8 @@
 #   L4 page text reads as denied / ended / lobby / alone, ended before anything else;
 #      the real pages' lines from DIVE-10138 (Teams lobby, Webex lobby, Zoom's bot gate)
 #   L5 the runner never presses "end meeting for all", "unmute", a camera ON, sign in;
-#      it does press Teams' "Mute mic" and "Turn camera off"
+#      it does press Teams' "Mute mic" and "Turn camera off", and Webex's "… click to mute"
+#      and "… click to disable" (D10); Webex's Join is matched by its visible text (D9)
 #   L6 the WAV header, the silent mic and the black camera are well formed
 #   V1 the verb refuses a non-meeting link, a start link, a past --at, an unknown
 #      flag, two links, and a second meeting while one is running
@@ -112,6 +113,20 @@ done
 for n in "Mute" "Stop Video" "Leave" "Join" "Ask to join" "Continue on this browser" "Join Audio by Computer"; do
   check "L5 may press: $n" '[[ "$(forb "$n")" == false ]]'
 done
+# Webex names a button by its state, then the action (DIVE-10626 D10): pressed only when the action turns it OFF.
+for n in "Microphone is currently unmuted - click to mute" "Sending video is currently enabled - click to disable"; do
+  got=$(js "process.stdout.write(String(M.BUTTONS.mute.some(re=>re.test(process.argv[1])) && !M.forbidden(process.argv[1])))" "$n")
+  check "L5 Webex's in-call button is pressed: $n (D10)" '[[ "$got" == true ]]' "got: $got"
+done
+for n in "Microphone is currently muted - click to unmute" "Sending video is currently disabled - click to enable" "Video is off - click to start video"; do
+  got=$(js "process.stdout.write(String(M.BUTTONS.mute.some(re=>re.test(process.argv[1])) || !M.forbidden(process.argv[1])))" "$n")
+  check "L5 Webex's turn-ON button is never pressed: $n (D10)" '[[ "$got" == false ]]' "got: $got"
+done
+# Webex's Join is named "Join meeting <room>, Please complete the required fields" and shows "Join meeting":
+# the visible text matches the join list where the accessible name cannot (D9). The runner tries both.
+got=$(js "process.stdout.write(String([M.BUTTONS.join.some(re=>re.test('Join meeting')), M.BUTTONS.join.some(re=>re.test('Join meeting Notes Tester\\'s Personal Room, Please complete the required fields'))]))")
+check "L5 Webex's Join matches by its visible text, not its label (D9)" '[[ "$got" == "true,false" ]]' "got: $got"
+check "L5 press() also matches a button's visible text (D9)" "grep -q \"filter({ hasText: re })\" '$ROOT/browser/bin/meeting-runner'"
 got=$(js "const r=M.BUTTONS.leave.some(re=>re.test('End meeting for all')); process.stdout.write(String(r))")
 check "L5 the leave list does not match ending the meeting for all" '[[ "$got" == false ]]'
 

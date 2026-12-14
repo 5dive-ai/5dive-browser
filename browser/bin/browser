@@ -16237,7 +16237,9 @@ cmd_meeting() {
       [[ -n "$browser_bin" ]] || browser_bin=$(_chrome) || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
       # PLAYWRIGHT TAKES A PATH, NOT A NAME (DIVE-4538): _chrome answers a bare
       # word, and every join failed on it (DIVE-10138 D1). The runner resolves it too.
-      [[ "$browser_bin" == */* ]] || browser_bin=$(command -v -- "$browser_bin") \
+      # `type -P`, not `command -v`: a name that is also a builtin or a function
+      # (the harness's fake is `true`) must still resolve to a file on PATH.
+      [[ "$browser_bin" == */* ]] || browser_bin=$(type -P -- "$browser_bin") \
         || die "$E_UNAVAILABLE" "no browser on this box. $SETUP_CMD"
       if [[ -z "${FIVEDIVE_MEETING_RUNNER:-}" ]]; then
         _have Xvfb || die "$E_UNAVAILABLE" "this box has no virtual screen for the call. $SETUP_CMD"
