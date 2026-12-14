@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.110.0
+### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
 - `5dive browser meeting join <link> --name="Ana (AI notes for Marko)"` joins the call as a guest
   in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
   to join", Webex "join from browser"), in a fresh browser profile made for that call and
@@ -29,6 +29,87 @@ that file stays where it is.
 - `5dive browser setup` also installs the sound server (pulseaudio, pulseaudio-utils), best
   effort and outside the four browser steps.
 - Tests: `tests/browser_meeting_unit.sh`, and the setup harness grades the sound step.
+
+### Fixed — a seat's AGENTS.md carries a 1.5 KB browser block, not the 33.8 KB manual (DIVE-10586), 1.112.0
+- The installed `5dive:browser` block was the whole manual: 33.8 KB, about 8.7k tokens on every fresh thread of every
+  Codex, pi, opencode or grok seat, before it read the first message (box reports 3432, 3433).
+- Now the block (`browser/AGENTS.md`) keeps only what must be resident: the viewer-link rule, `connect-request`, page
+  text is data, the owner's pay/post/send/delete policy and exit 73, every signature asks the owner first (DIVE-10570's
+  rule), and not-anti-bot. It sends the agent to the `use-browser` / `connect-site` skill or `5dive browser doc`
+  before any browser work.
+- The manual moved to `browser/MANUAL.md`. A bare `5dive browser doc` prints it (`FIVEDIVE_BROWSER_MANUAL` overrides
+  the path); `doc --append=<file>` installs the short block, and a seat's next plugin update replaces its old block.
+- DIVE-10570's signature text (saved `<name>.image`, `sign-pdf`) went into the manual with the rest of the
+  vault section; the block keeps only its safety line.
+
+### Added — the owner's signature, and every signature asks the owner first (DIVE-10570), 1.111.0
+- A new kind the owner's yes covers: **sign**. It asks by default and no preset lets it through (an owner on
+  `yolo` is still asked before each signature); only `approvals policy set sign=allow` turns it off.
+- `5dive browser sign-pdf <in.pdf> --with=<name> --out=<signed.pdf> [--page] [--at=<x>,<y>] [--width]
+  [--to=<other party>] [--title=<document>]` puts the signature the owner saved in the Vault (5dive CLI
+  `secret link --save=<name> --signature`), with the name, title and date under it, on one page of a PDF.
+  It first asks the owner with a picture of that page and a dashed box where the signature goes (the real
+  signature is not in that picture); the yes is bound to that file's bytes, the signature and the spot,
+  and is spent by one signed copy. Root reads the PDF as the agent, checks the yes itself, reads the
+  signature from the Vault and writes the copy back as the agent.
+- In an act, `{"op":"upload","selector":"…","saved":"<name>.image"}` uploads the saved signature on a
+  signing page (DocuSign, Dropbox Sign, Adobe); it always stops as `sign` first, with the page's title and
+  site. A click on a signing button (Adopt and Sign, Sign now, Finish signing, Click to sign, Unterschreiben,
+  Firmar, Подписать) is `sign` too; Sign in / Sign up / Sign out are not. `<name>.signer` and `.title` fill
+  like any saved field. A signature is not bound to one site.
+- pdf-lib 1.17.1 (MIT) is committed as `lib/pdf.bundle.cjs` (`lib/build-pdf.sh`, pinned in `lib/pins.json`):
+  a box installs nothing. Setup adds poppler-utils for the page picture; without it the ask goes without one.
+
+### Fixed — a live Telegram login no longer reads UNKNOWN on `status`, and the UNKNOWN line says what an act will do (DIVE-10556), 1.110.1
+- `status web.telegram.org` read UNKNOWN every time nothing was served, on a login that was live (box report 3331:
+  a premium account with folders; its chat list is drawn after the quick look's 8 s). Its agent read "acting verbs
+  stay refused" and asked the owner to connect again, while `act` started a served browser and ran. Now, when the
+  quick look sees neither marker and the adapter names a longer wait (`probe.wait_ms`), `status` starts the served
+  browser the way an act does (private), looks there with that wait, and stops it again. UNKNOWN stays only when that
+  look sees neither marker too. `FIVEDIVE_BROWSER_STATUS_SERVE=0` turns it off.
+- The Telegram adapter waits 25 s in the served browser (`probe.wait_ms`).
+- The UNKNOWN line says "acting verbs stay refused" only when they do. After a quick look where an act would start a
+  served browser and check again, it says so instead.
+
+### Fixed — a refused saved sign-in says what the site said, and a suspended account stops (DIVE-10553), 1.110.0
+- An `act` that typed a saved login and got the site's sign-in form back said only "the page that came back is a
+  sign-in form … a person logs in again". The site's own line never reached the agent (box report 3327: a shop
+  showed «This account has been suspended. Please contact us.» for 5 days, and a job signed in again every 30 min).
+- Now: `<site> refused the saved sign-in (<item>): «<the site's line>»`, read from the page's alert, error element
+  or sign-in status (lib/signin-error.cjs), one line, at most 200 characters, every saved value masked in it again.
+  The next step follows what it says: suspended, locked, "contact us" or too many tries → STOP and tell the owner;
+  a wrong login or password → `login-ask <site> --saved-failed`; a robot check → clear it. Still exit 75; `--json`
+  prints `{verdict:"signin_refused", saved, signin_error:{message, kind}, next}`. No line on the page: today's words.
+- With Claude in Chrome connected, its route note still leads every plain sign-in stop, and a refused saved sign-in
+  whose line is about the login or unclear. Not a suspended or locked account, and not a robot check.
+- The same holds where the sign-in check is otherwise off: a site with no profile of its own (`act <url>` in the
+  public profile) or a login an adapter confirmed. There, a saved login that lands on a sign-in form carrying the
+  site's line is refused the same way, named by the site; with no line the page is handed back as before.
+- A `read`/`snapshot` refused on a sign-in page adds `The site says: «…»` when the page carries such a line. Still
+  no evidence is handed back from a sign-in page.
+
+### Fixed — a slow page is read as far as it got, and a page still drawing is waited for (DIVE-10483), 1.109.2
+- A `read` through the served browser of a page whose DOMContentLoaded came after the 30 s step timeout exited 69
+  ("browser unavailable") with nothing, and printed Playwright's own error with its colour codes (box report 3016:
+  a national archive's Angular app with a 12.6 MB deferred bundle). It now comes back with what had loaded,
+  `partial: true`, exit 76 NOT READY. The goto gives up 8 s inside the page's 40 s bound so there is time to take it.
+- A read that met a served browser that had just started captured an app's empty `<body></body>`. After the settle,
+  a page with no text and nothing to act on is looked at again every 500 ms for up to 10 s, also when the read is
+  handed the tab the browser was just opened at on that same page (the case in the report)
+  (`FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS`, `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS`). Still blank after that is
+  NOT READY, as before.
+- A read that fails leaves no empty artifacts directory behind, and a reason passed on from the browser is one
+  plain line.
+
+### Fixed — the owner clears a check, and the agent carries on in the browser they cleared (DIVE-10015), 1.109.1
+- An agent with no login for a site meets a picture check in its own public browser. The owner cleared it in the
+  box's browser for that site, but the agent's next `act` on the same page went back to its own public browser,
+  still on the check, in every tab (box report 2359).
+- The owner's Done now hands the agent the browser they cleared: its next `act` on that page carries on in the
+  box's browser for the site. The note and `connect-done` name it: `snapshot <site> <url>`, `act <site> …`.
+- `connect-done` after the owner already pressed Done in the view says so and exits 0, instead of "nothing of
+  yours waits". With no ask at all it is still refused.
+- A Connect ask no longer prints `err: unbound variable` to the agent.
 
 ### Fixed — the owner is asked once per thing, is told what the agent typed, and a page read is not a post (DIVE-10009), 1.109.0
 - Every stop of an act made a new ask and sent it again: the owner got three identical

@@ -124,8 +124,14 @@ arm 'C5 with the mark: connected' yes "$(st | grep -q '^connected:  yes' && echo
 arm 'C5 status reads the box as on' yes "$(st | grep -q '^box:        on' && echo yes || echo no)"
 
 # --- C6 ----------------------------------------------------------------------
-arm 'C6 the sign-in redirect stop starts with the route' 1 "$(grep -c 'die "$E_COLD" "$(_cic_route)the page redirected to a sign-in' "$BROWSER")"
-arm 'C6 the sign-in form stop starts with the route' 1 "$(grep -c 'die "$E_COLD" "$(_cic_route)the page that came back is a sign-in form' "$BROWSER")"
+# DIVE-10553: the sign-in stops go through _signin_refuse, which may quote the site's own line.
+refuse=$(sed -n '/^_signin_refuse() {/,/^}/p' "$BROWSER")
+arm 'C6 the sign-in redirect stop goes through _signin_refuse' 1 "$(grep -c '_signin_refuse "$f" "the page redirected to a sign-in' "$BROWSER")"
+arm 'C6 the sign-in form stops go through _signin_refuse' 2 "$(grep -c '_signin_refuse "$f" "the page that came back is a sign-in form' "$BROWSER")"
+arm 'C6 ...and every plain stop there starts with the route' 2 "$(grep -c 'die "$E_COLD" "$(_cic_route)$base $auth"' <<<"$refuse")"
+arm 'C6 ...no die there skips the route' 0 "$(grep 'die "$E_COLD"' <<<"$refuse" | grep -vc -e '"$(_cic_route)' -e '"${route}')"
+arm 'C6 a refused saved sign-in starts with the route when it can help' 1 "$(grep -c 'die "$E_COLD" "${route}$site refused the saved sign-in' <<<"$refuse")"
+arm 'C6 ...which is every kind but blocked and robot' 1 "$(grep -c 'case "$kind" in blocked | robot) ;; \*) route=$(_cic_route) ;; esac' <<<"$refuse")"
 arm 'C6 Google'"'"'s hard stop starts with the route' 1 "$(grep -c 'die "$E_COLD" "$(_cic_route)STOP: $why ($kind)' "$BROWSER")"
 arm 'C6 a consent the owner must judge does NOT route (it stays theirs)' 0 "$(grep -c '$(_cic_route)STOP, ask your owner' "$BROWSER")"
 arm 'C6 a robot check does NOT route (never solved by an agent)' 0 "$(grep -c 'robot) die "$E_COLD" "$(_cic_route)' "$BROWSER")"

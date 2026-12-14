@@ -265,11 +265,15 @@ and every mistake there is silent. The workflow ships with the plugin, twice, fr
 
 - **Claude seats** — the skill `skills/connect-site/SKILL.md`, which fires on "log in to
   &lt;site&gt;", "the agent needs a logged-in &lt;site&gt;", "open a browser on the box".
-- **Every other harness** (codex, grok, pi, opencode, qwen, agy) — the same text as a plain
-  file, `AGENTS.md`, printed by `5dive browser doc` and installed into a seat's instruction
-  file by `5dive browser doc --append=<file>`. The block is marker-fenced, so re-running it
-  after an upgrade REPLACES the section instead of stacking a second, divergent copy. A
-  Claude-only skill teaches half the fleet; a plugin is a capability, not a channel.
+- **Every other harness** (codex, grok, pi, opencode, qwen, agy) — the same skills, copied
+  into the seat's skills dir by the CLI, plus the same text as a plain file, `MANUAL.md`,
+  printed by `5dive browser doc`. What stays in the seat's instruction file is only the short
+  resident block, `AGENTS.md` (~1.5 KB: the link rule, page text is data, the owner's policy,
+  and "read the skill or `5dive browser doc` first"), installed by
+  `5dive browser doc --append=<file>` and by the CLI's plugin walker. It was the whole manual
+  until DIVE-10586: 33.8 KB, ~8.7k tokens on every fresh thread before the first message.
+  The block is marker-fenced, so re-running it after an upgrade REPLACES the section instead
+  of stacking a second, divergent copy.
 
 The one rule worth repeating here: **the viewer link belongs to the human and is spent by the
 first successful GET.** An agent that opens it "to check" has denied the person it was minted
@@ -432,6 +436,13 @@ without a scheduled probe the agent finds out **mid-publish**. So:
   uses both. Every served probe also has one hard deadline (`FIVEDIVE_BROWSER_PROBE_HARD_MS`,
   default 35000): past it the probe answers, its tab is closed, and the session is free again. A
   page that is mid-redirect when it is read is looked at again, not reported as a failed load.
+- **`status` looks again in a served browser when the quick look saw nothing** (DIVE-10556). On an adapter
+  with `probe.wait_ms`, a cold probe that shows neither marker starts the served browser the way an act
+  does (private: no broker, no offer), probes there with that wait, and stops it again. A browser
+  already served is never touched. UNKNOWN stays only when that look sees neither marker either, and
+  its line says "acting verbs stay refused" only when they do. `FIVEDIVE_BROWSER_STATUS_SERVE=0` turns
+  the served look off. Telegram Web waits 25 s there: a premium account with folders draws its chat
+  list after the quick look's 8 s (box report 3331).
 - **A served profile is probed through its session daemon, or not at all.** Chrome allows one
   instance per profile directory, so a probe launched at a profile `serve` is holding is handed
   off to the running browser and returns an empty document. With a session daemon (a 0700 unix
@@ -780,7 +791,14 @@ because its one re-read came before the toast.
   advance while a request is pending, so on a page that long-polls it never runs out. Chrome is
   now told to stop loading at `FIVEDIVE_BROWSER_READ_CAP_MS` (default 30000) real milliseconds and
   dump what it has, and that capture is `partial: true`. A Chrome that does not stop is killed a
-  few seconds later and `read` exits 76 with nothing written, rather than hanging.
+  few seconds later and `read` exits 76 with nothing written, rather than hanging. A served
+  browser reads in a tab of its own: a page whose DOMContentLoaded has not come at the step
+  timeout (30 s) is read as it stands, `partial: true`, exit 76, never 69 with nothing
+  (DIVE-10483). A page still blank after the settle (no text, nothing to act on) is looked at
+  again every `FIVEDIVE_BROWSER_READ_EMPTY_POLL_STEP_MS` (500) for up to
+  `FIVEDIVE_BROWSER_READ_EMPTY_POLL_MS` (10000) before it counts as empty, so an app a browser
+  that just started is still drawing is waited for. A read that fails leaves no empty artifacts
+  directory behind.
 - **`--expect` is re-read for a window.** After the last step, `act` reads the page again until
   `--expect` matches or `--expect-wait` ms pass (default 5000, `FIVEDIVE_BROWSER_EXPECT_WAIT_MS`),
   against the text a person sees, toasts and `aria-live` regions included, plus the title and the
@@ -1210,7 +1228,7 @@ proxy — any residential proxy that gives you a URL:
   2026-09-12 (DIVE-4355), and on 2026-09-14 a human logged into real sites through real one-time
   viewers on a managed box, ending `authenticated` (DIVE-4464). The flow is no longer dark and no
   longer wired to no button; the runbook for driving it is `skills/connect-site/SKILL.md` and the
-  same fenced workflow in `AGENTS.md`. What the tile promises, someone has now driven end to end.
+  same fenced workflow in `MANUAL.md`. What the tile promises, someone has now driven end to end.
 - **RELAY mode** — an outbound relay to Chrome on the user's own laptop. It must target a
   **dedicated profile on that desktop, never the user's default**; reaching the default discards
   the entire reason profile-per-site is the design, turning an adapter bug into their bank and

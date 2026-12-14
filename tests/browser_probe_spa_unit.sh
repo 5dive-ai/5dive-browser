@@ -249,8 +249,10 @@ arm 'L5 ...and names the signed-in address' yes \
 
 # Cold: nothing served. Each look is a Chrome launch, so the adapter's wait must
 # not multiply them; the box budget (8000 ms here: 20 polls + 1) still holds.
+# FIVEDIVE_BROWSER_STATUS_SERVE=0: the served look a cold UNKNOWN now gets
+# (DIVE-10556) is graded in the status served-look harness; this arm is the cold probe alone.
 rm -f "$SD/.5dive-serve"; : > "$URLLOG"
-out=$("$BROWSER" status shopify.com 2>&1)
+out=$(FIVEDIVE_BROWSER_STATUS_SERVE=0 "$BROWSER" status shopify.com 2>&1)
 arm 'L6 the cold probe reports the box budget, not the adapter'"'"'s' yes "$(yn grep -q 'within 8000ms' <<<"$out")"
 arm 'L6 ...and a shell with no markers stays unknown cold (no address to read)' unknown "$(stamp)"
 
