@@ -21,6 +21,13 @@
 #           innerWidth is what it was before, the state file is gone
 #        L5 the view is stopped instead (Done / revoke): `restore` gives it back;
 #           two restores at once act once and neither errors
+#        L6 (DIVE-10641) a page opens a SIGN-IN WINDOW (window.open, 820 wide,
+#           as "Sign in with Google" does) while the phone is there: it gets the
+#           phone's size at the corner the phone sees, its field fits inside it;
+#           and it gets its own size back when the person leaves
+#   P  (DIVE-10641) the same on a bare Xvfb, no Chrome needed: a sign-in window
+#      up before the view, one opened during it, and a view stopped instead of
+#      left; a file chooser and a menu beside it are never moved
 #   B  bin/browser: viewer-redeem takes --client=<W>x<H> and refuses anything
 #      else before a ticket is read; the viewer's stop gives the window back
 # VIEWER_FIT_ARTIFACTS=<dir>: the screen before, during and after (PNG).
@@ -93,6 +100,21 @@ arm 'B2 the viewer stop gives the window back before it drops the pidfile' 1 \
 arm 'B3 the fit is applied only after the ticket is spent' 1 \
   "$(awk '/^cmd_viewer_redeem\(\) \{/{p=1} p&&/_viewer_revoke_file "\$dir" consumed/{c=NR} p&&/viewer_fit_lib\)" fit /{f=NR} p&&/^}/{p=0} END{print (c && f > c) ? 1 : 0}' "$BROWSER")"
 
+# ------------------------------------------------- P: a sign-in window, bare X
+if [[ -z "$REAL_XVFB" ]]; then
+  SKIP=$((SKIP+1)); printf 'SKIP: P bare-display arms — this machine has no Xvfb\n'
+else
+  pdisp=""
+  for n in $(seq 761 799); do [[ -e "/tmp/.X11-unix/X$n" ]] || { pdisp=$n; break; }; done
+  "$REAL_XVFB" ":$pdisp" -screen 0 1280x800x24 -nolisten tcp >/dev/null 2>&1 & _KILL+=("$!")
+  for i in $(seq 1 100); do [[ -e "/tmp/.X11-unix/X$pdisp" ]] && break; sleep 0.05; done
+  pv() { DISPLAY=":$pdisp" timeout 60 node "$ROOT/tests/x11_viewer_popup.cjs" "$1" 2>&1; }
+  WANT='main=390x700+0+0 popup=390x700+0+0 dialog=300x200+100+80 menu=200x120+500+500 | after: main=1279x799+0+0 popup=820x640+300+80 holder=exited'
+  arm 'P1 a sign-in window already up when a phone view starts is fitted to the phone, and given back when the person leaves' "$WANT" "$(pv before)"
+  arm 'P2 one opened DURING the view is fitted too' "$WANT" "$(pv during)"
+  arm 'P3 the view stopped (Done / revoke) instead: the sign-in window is given back as well' "$WANT" "$(pv stop)"
+fi
+
 # --------------------------------------------------------------- L: live
 if [[ -z "$REAL_XVFB" || -z "$REAL_CHROME" ]]; then
   SKIP=$((SKIP+1)); printf 'SKIP: L live arms — this machine has no Xvfb (%s) or no Chrome (%s)\n' "${REAL_XVFB:-none}" "${REAL_CHROME:-none}"
@@ -114,6 +136,23 @@ input,button{display:block;width:100%;box-sizing:border-box;height:30px;margin:8
 <script>
 const say = () => { const h = (id) => Math.round(document.getElementById(id).getBoundingClientRect().height);
   document.title = 'w=' + innerWidth + ' in=' + h('u') + ' btn=' + h('b'); };
+addEventListener('resize', say); say();
+// L6: a click off the form opens a sign-in window, the way "Sign in with Google" does
+document.addEventListener('click', (e) => { if (!e.target.closest('form')) open('signin.html', 'signin', 'width=820,height=640,left=300,top=80'); });
+</script></body></html>
+HTML
+  # The sign-in window's page, Google's shape: a 450-px card centred on a wide
+  # window, the whole width on a phone. Its title says the window's width and
+  # where the email field ends.
+  cat > "$TMP/signin.html" <<'HTML'
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>s</title><style>
+body{margin:0;background:#eef;font:14px sans-serif} .card{width:450px;margin:120px auto;background:#fff;padding:24px;box-sizing:border-box}
+input{display:block;width:100%;box-sizing:border-box;height:48px}
+@media (max-width:600px){ .card{width:auto;margin:16px} }
+</style></head><body><div class=card><h1>Sign in</h1><input id=e placeholder="Email or phone"></div>
+<script>
+const say = () => { document.title = 'pw=' + innerWidth + ' er=' + Math.round(document.getElementById('e').getBoundingClientRect().right); };
 addEventListener('resize', say); say();
 </script></body></html>
 HTML
@@ -190,6 +229,38 @@ HTML
     arm 'L5 ... the view stopped: two restores at once, neither errors' '0 0 ' "$e1 $e2 $(cat "$TMP/r1.err" "$TMP/r2.err")"
     arm 'L5 ... and the window is given back exactly' "$t0" "$(see "$t0")"
     node "$FIT" restore ":$disp" "$ST"; arm 'L5 ... a restore with nothing to restore is a no-op' 0 $?
+
+    # L6 (DIVE-10641): a sign-in window opened while the phone is there.
+    # signin: the sign-in window's "<id> <WxH+X+Y> <title>", or "none".
+    signin() { node -e '
+      const vf = require(process.argv[1]);
+      require(process.argv[2]).open(process.argv[3]).then(async (x) => {
+        const m = await x.browserWindow(); let out = "none";
+        for (const w of await vf.browserWindows(x, m ? m.id : 0)) {
+          const n = (await x.prop(w, "_NET_WM_NAME", "UTF8_STRING")) || (await x.prop(w, "WM_NAME", "STRING"));
+          if (!/^pw=/.test(n)) continue;
+          const g = await x.geometry(w);
+          out = `${w} ${g.w}x${g.h}+${g.x}+${g.y} ${n.replace(/ [-–—] (Google Chrome|Chromium).*$/, "")}`;
+        }
+        console.log(out); x.close(); })' "$FIT" "$X11LIB" ":$disp" 2>/dev/null; }
+    seesignin() { local t="" i; for i in $(seq 1 50); do t=$(signin); [[ "$t" =~ $1 ]] && break; sleep 0.2; done; printf '%s' "$t"; }
+    node "$FIT" fit ":$disp" 390x700 "$ST" >/dev/null 2>&1
+    sleep 300 & vnc=$!
+    ( setsid node "$FIT" hold ":$disp" "$ST" "$vnc" </dev/null >/dev/null 2>&1 & )
+    see 'w=390' >/dev/null
+    # The person's tap below the form: XTEST, a trusted click, so no popup blocker.
+    node -e 'require(process.argv[1]).open(process.argv[2]).then(async (x) => { await x.click(195, 600); x.close(); })' "$X11LIB" ":$disp" 2>/dev/null
+    s=$(seesignin ' 390x700\+0\+0 pw=390 ')
+    printf '   sign-in window during the phone view: %s\n' "$s"
+    arm 'L6 a sign-in window opened during a phone view is the phone'"'"'s size, at the corner the phone sees' \
+      '390x700+0+0 pw=390' "$(awk '{print $2, $3}' <<<"$s")"
+    er=$(sed -n 's/.* er=\([0-9]*\).*/\1/p' <<<"$s")
+    arm 'L6 ... and its email field ends inside the phone'"'"'s width' ok "$([[ "$er" =~ ^[0-9]+$ ]] && (( er <= 390 )) && echo ok || echo "er=${er:-none}")"
+    shot signin-phone
+    kill "$vnc"; wait "$vnc" 2>/dev/null
+    arm 'L6 ... when the person leaves, the main window is given back' "$t0" "$(see "$t0")"
+    s=$(seesignin ' 820x640')
+    arm 'L6 ... and the sign-in window gets its own size back' 820x640 "$(awk '{print $2}' <<<"$s" | cut -d+ -f1)"
   fi
 fi
 
