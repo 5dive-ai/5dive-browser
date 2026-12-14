@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: on a phone, Google's sign-in window fits the screen (DIVE-10641), 1.114.0
+- "Sign in with Google" on a site (Bright Data, on lodar's box) opens Google in its own browser
+  window, at the size the site asks for. On a phone at the login viewer only the main window was
+  made phone-sized, so Google's card started mid-screen and ran off the right edge, with the
+  email field out of reach.
+- While a phone is at the viewer, every other browser window (one already open when the view
+  starts, or one opened during it) now gets the phone's size at the corner the phone sees, so
+  Google uses its phone layout. Each gets its own size back when the view ends, if still open.
+  File choosers and menus are left where they are.
+
 ### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
 - `5dive browser meeting join <link> --name="Ana - AI notes for Marko"` joins the call as a guest
   in the web client (Zoom "join from your browser", Teams "continue on this browser", Meet "ask
