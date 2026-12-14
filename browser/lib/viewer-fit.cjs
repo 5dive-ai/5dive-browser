@@ -125,12 +125,17 @@ async function browserWindows(x, mainId) {
 }
 
 // One pass: fit every other browser window to the main window's fitted size.
-// `saved` (id -> the geometry it had) keeps the FIRST geometry of each.
-async function fitOthers(display, mainId, saved) {
+// `saved` (id -> the geometry it had) keeps the FIRST geometry of each. `size`
+// remembers the fitted size: Chrome opens a sign-in window at the whole screen
+// (measured on the runner), so one already up when the view starts can be the
+// LARGEST window and be the one `fit` sized; when it closes (signed in), the
+// next one still gets the phone's size from here.
+async function fitOthers(display, mainId, saved, size) {
   const x = await x11.open(display);
   try {
-    let m; try { m = await x.geometry(mainId); } catch (e) { return; }   // the main window is gone
-    const want = { x: 0, y: 0, w: m.w, h: m.h };
+    try { const m = await x.geometry(mainId); size.w = m.w; size.h = m.h; } catch (e) { /* closed: keep the last size */ }
+    if (!size.w) return;
+    const want = { x: 0, y: 0, w: size.w, h: size.h };
     for (const w of await browserWindows(x, mainId)) {
       let g; try { g = await x.geometry(w); } catch (e) { continue; }
       if (g.x === want.x && g.y === want.y && g.w === want.w && g.h === want.h) continue;
@@ -156,7 +161,7 @@ async function unfitOthers(display, saved) {
 
 async function hold(display, state, pid) {
   let done = false;
-  const others = new Map();
+  const others = new Map(), size = { w: 0, h: 0 };
   let mainId = 0;
   try { mainId = JSON.parse(fs.readFileSync(state, 'utf8')).win || 0; } catch (e) { mainId = 0; }
   const end = async () => {
@@ -169,7 +174,7 @@ async function hold(display, state, pid) {
   for (;;) {
     if (!fs.existsSync(state)) { await unfitOthers(display, others); process.exit(0); }   // restored by the viewer's stop
     if (!alive(pid)) return end();
-    if (mainId && !done) { try { await fitOthers(display, mainId, others); } catch (e) { /* the next tick tries again */ } }
+    if (mainId && !done) { try { await fitOthers(display, mainId, others, size); } catch (e) { /* the next tick tries again */ } }
     await new Promise(r => setTimeout(r, 400));
   }
 }

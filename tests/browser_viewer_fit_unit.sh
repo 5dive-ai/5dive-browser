@@ -113,6 +113,8 @@ else
   arm 'P1 a sign-in window already up when a phone view starts is fitted to the phone, and given back when the person leaves' "$WANT" "$(pv before)"
   arm 'P2 one opened DURING the view is fitted too' "$WANT" "$(pv during)"
   arm 'P3 the view stopped (Done / revoke) instead: the sign-in window is given back as well' "$WANT" "$(pv stop)"
+  arm 'P4 a sign-in window at the whole screen (as Chrome opens it) is taken for the main one: both still fit, both come back' \
+    "${WANT%popup=820x640+300+80 holder=exited}popup=1280x800+0+0 holder=exited" "$(pv big)"
 fi
 
 # --------------------------------------------------------------- L: live
@@ -231,18 +233,23 @@ HTML
     node "$FIT" restore ":$disp" "$ST"; arm 'L5 ... a restore with nothing to restore is a no-op' 0 $?
 
     # L6 (DIVE-10641): a sign-in window opened while the phone is there.
-    # signin: the sign-in window's "<id> <WxH+X+Y> <title>", or "none".
+    # signin: the sign-in window's "<id> <WxH+X+Y> <title>", or "none". Found by
+    # its page's title alone, with nothing from viewer-fit.cjs, so the arm runs
+    # the same on the pre-fix tree (the negative control).
+    # Measured on the runner (pre-fix, 2026-12-14): Chrome opens it at the whole
+    # 1280x800 screen whatever size the page asks for, so on the phone it is
+    # drawn from the corner at desktop width, which is the owner's screenshot.
     signin() { node -e '
-      const vf = require(process.argv[1]);
-      require(process.argv[2]).open(process.argv[3]).then(async (x) => {
-        const m = await x.browserWindow(); let out = "none";
-        for (const w of await vf.browserWindows(x, m ? m.id : 0)) {
+      require(process.argv[1]).open(process.argv[2]).then(async (x) => {
+        let out = "none";
+        for (const w of await x.children(x.root)) {
+          const a = await x.attrs(w); if (!a.viewable || a.override) continue;
           const n = (await x.prop(w, "_NET_WM_NAME", "UTF8_STRING")) || (await x.prop(w, "WM_NAME", "STRING"));
           if (!/^pw=/.test(n)) continue;
           const g = await x.geometry(w);
           out = `${w} ${g.w}x${g.h}+${g.x}+${g.y} ${n.replace(/ [-–—] (Google Chrome|Chromium).*$/, "")}`;
         }
-        console.log(out); x.close(); })' "$FIT" "$X11LIB" ":$disp" 2>/dev/null; }
+        console.log(out); x.close(); })' "$X11LIB" ":$disp" 2>/dev/null; }
     seesignin() { local t="" i; for i in $(seq 1 50); do t=$(signin); [[ "$t" =~ $1 ]] && break; sleep 0.2; done; printf '%s' "$t"; }
     node "$FIT" fit ":$disp" 390x700 "$ST" >/dev/null 2>&1
     sleep 300 & vnc=$!
@@ -259,8 +266,9 @@ HTML
     shot signin-phone
     kill "$vnc"; wait "$vnc" 2>/dev/null
     arm 'L6 ... when the person leaves, the main window is given back' "$t0" "$(see "$t0")"
-    s=$(seesignin ' 820x640')
-    arm 'L6 ... and the sign-in window gets its own size back' 820x640 "$(awk '{print $2}' <<<"$s" | cut -d+ -f1)"
+    s=$(seesignin ' (6|7|8|9|1[0-9])[0-9][0-9]x')
+    sw6=$(awk '{print $2}' <<<"$s" | cut -dx -f1)
+    arm 'L6 ... and the sign-in window gets its own desktop size back' ok "$([[ "$sw6" =~ ^[0-9]+$ ]] && (( sw6 >= 600 )) && echo ok || echo "${s:-none}")"
   fi
 fi
 

@@ -16,6 +16,10 @@
 //           "Sign in with Google", then handed over)
 //   during  it opens while the person is at the viewer
 //   stop    the view is stopped (Done / revoke: `restore`) instead of left
+//   big     the sign-in window is up before the view at the WHOLE screen, as
+//           Chrome really opens it (measured on the runner): it is the largest
+//           window, so `fit` takes it for the main one; both still end up
+//           phone-sized, and both get their own size back
 //
 // Prints:  main=<g> popup=<g> dialog=<g> menu=<g> | after: main=<g> popup=<g>
 // where <g> is WxH+X+Y: during the view, then after it ends.
@@ -74,7 +78,8 @@ async function geo(x, id) { try { return await x.geometry(id); } catch (e) { ret
     await win(x, main, [0, 0, 1279, 799], 'Bright Data - Google Chrome');
     await win(x, dlg, [100, 80, 300, 200], 'Open File', { transientFor: main });
     await win(x, menu, [500, 500, 200, 120], 'menu', { override: true });
-    if (scene !== 'during') await win(x, pop, [300, 80, 820, 640], 'Sign in - Google Accounts - Google Chrome');
+    const popAt = scene === 'big' ? [0, 0, 1280, 800] : [300, 80, 820, 640];
+    if (scene !== 'during') await win(x, pop, popAt, 'Sign in - Google Accounts - Google Chrome');
 
     const f = spawnSync('node', [FIT, 'fit', disp, '390x700', state], { encoding: 'utf8' });
     if (!/^fit=/m.test(f.stdout)) throw new Error(`fit printed nothing: ${f.stdout}${f.stderr}`);
