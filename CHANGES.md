@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed: the agent can sign in with the login your Vault holds, instead of being told to and then refused (DIVE-10660), 1.113.1
+### Fixed: the agent can sign in with the login your Vault holds, instead of being told to and then refused (DIVE-10660), 1.115.1
 - Box report 3542: `connect-request google.com` said the Vault holds a login, sign in with it
   (snapshot the form, then act with the saved fields), and both commands then refused with
   "google.com is logged out … A person clears this". On a site with an adapter the login check
@@ -26,6 +26,31 @@ that file stays where it is.
 - Tests: a new saved-signin harness (its own CI step) and G20/G21 in the Google classifier
   harness, each with a mutant; the saved-signin harness also runs main before this fix as a
   negative control.
+
+### Fixed: a captcha in the middle of a form is handed to the owner in the same window, form and all (DIVE-10654), 1.115.0
+- An agent filling a sign-up in the automated browser (the default) that met a captcha could
+  not show its owner that page: `handoff` refused anything not in input mode, and the
+  `connect-request` it named restarted the browser, so the owner got the site's homepage and
+  the filled form was gone (box report 3527, Bright Data).
+- `handoff <site>` now works on the automated browser too: the owner gets the window the agent
+  was working in, as it is, and the agent's next step waits until they tap Done
+  (`viewer --same`: no restart).
+- A check sent with `connect-request --challenge` while the box's browser for that site is open
+  as the automated browser is shown in that same window, and Done reads it where the owner left
+  it, with no reload.
+- A sign-in still opens plain Chrome (Google refuses one typed into an automated browser), but
+  that restart now opens the page the tab was on, not the start page, and says once that typed
+  fields must be typed again. It is refused while the owner has the window.
+
+### Fixed: on a phone, Google's sign-in window fits the screen (DIVE-10641), 1.114.0
+- "Sign in with Google" on a site (Bright Data, on lodar's box) opens Google in its own browser
+  window, at the size the site asks for. On a phone at the login viewer only the main window was
+  made phone-sized, so Google's card started mid-screen and ran off the right edge, with the
+  email field out of reach.
+- While a phone is at the viewer, every other browser window (one already open when the view
+  starts, or one opened during it) now gets the phone's size at the corner the phone sees, so
+  Google uses its phone layout. Each gets its own size back when the view ends, if still open.
+  File choosers and menus are left where they are.
 
 ### Added: the agent sits in your Zoom, Teams, Meet or Webex call by its link and hands back notes (DIVE-10136), 1.113.0
 - `5dive browser meeting join <link> --name="Ana - AI notes for Marko"` joins the call as a guest

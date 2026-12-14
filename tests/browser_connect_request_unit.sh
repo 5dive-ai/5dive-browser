@@ -69,6 +69,8 @@ case "$1" in
     fi
     [[ -f "$FAKE_CTL.servefail" && "$*" != *--login* && "$*" != *--stop* ]] && { echo "browser: the warm session did not start" >&2; exit 69; } ;;
   auth) : >"$FAKE_CTL.authed" ;;
+  # DIVE-10654: a warm automated window read where it is (title and address).
+  handoff) [[ "$*" == *--status* ]] && jq -nc '{open:false, drive:"cdp", title:"Submit a tool | FutureTools", url:"https://futuretools.io/submit-a-tool?step=2", viewer:false}' ;;
   viewer)
     [[ -f "$FAKE_CTL.badpath" ]] && { echo "not-a-path"; echo "one-time, expires 2099-01-01T00:00:00Z, bound to session x." >&2; exit 0; }
     printf '/browser/viewer/%s/%s\n' "$2" "$(printf 'a%.0s' $(seq 64))"
@@ -601,6 +603,50 @@ t  "H2 the owner's tap on a handoff opens the view" 0 "$rc"
 DONE=$(sed -n 's/^done=//p' <<<"$out"); : >"$FAKE_LOG"
 out=$(priv done "$DONE" "$OWNER" 2>&1); rc=$?
 t  "H3 Done on an input-mode site hands the window BACK and does not stop it" "viewer-revoke tiktok.com|handoff tiktok.com --close|status tiktok.com" "$(tr '\n' '|' <"$FAKE_LOG" | sed 's/|$//')"
+
+# ---- W: the SAME window in the automated browser (DIVE-10654, box report 3527) ----
+# booking.com has no input adapter: its browser is the automated one. A handoff's
+# tap used to `serve --login` it (a restart onto the start page, the form gone).
+reset; rm -rf "$TMP/req"/*
+out=$(priv handoff booking.com "solve the captcha" 2>&1); rc=$?
+t  "W1 a handoff of an automated-browser site is sent" 0 "$rc"
+CODE=$(last_code); : >"$FAKE_LOG"
+out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
+t  "W2 the tap re-serves nothing and views the window as it is (viewer --same)" "0 0 1" \
+  "$rc $(grep -c '^serve' "$FAKE_LOG") $(grep -c '^viewer booking.com --bind=[0-9a-f]* --ttl=[0-9]* --same$' "$FAKE_LOG")"
+DONE=$(sed -n 's/^done=//p' <<<"$out"); : >"$FAKE_LOG"
+out=$(priv done "$DONE" "$OWNER" 2>&1); rc=$?
+t  "W3 Done hands that window BACK: closed, never stopped" "0 viewer-revoke booking.com|handoff booking.com --close|status booking.com" \
+  "$rc $(tr '\n' '|' <"$FAKE_LOG" | sed 's/|$//')"
+# A LOGIN STILL RE-SERVES PLAIN (Google refuses a sign-in typed into the automated browser).
+reset; rm -rf "$TMP/req"/*
+"$BROWSER" connect-request booking.com --reason="to search hotels" >/dev/null 2>&1; CODE=$(last_code); : >"$FAKE_LOG"
+out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
+t  "W4 control: a login's tap still serves plain Chrome first, and its viewer is not --same" "0 serve booking.com --login 0" \
+  "$rc $(head -1 "$FAKE_LOG") $(grep -c -- '--same' "$FAKE_LOG")"
+# A CHECK ON A WARM AUTOMATED BROWSER: the box seat's futuretools.io browser is up
+# (a live daemon pid in its serve record), so the owner clears it in that window.
+WS=boxseat; mkdir -p "$TMP/profiles/$WS/futuretools.io"; sleep 300 & WPID=$!
+printf 'daemon_pid=%s\nsock=%s\ndisplay=99\n' "$WPID" "$TMP/none.sock" > "$TMP/profiles/$WS/futuretools.io/.5dive-serve"
+reset; rm -rf "$TMP/req"/*
+FIVEDIVE_BROWSER_BOX_SEAT=$WS "$BROWSER" connect-request futuretools.io --challenge --url="$PAGE" >/dev/null 2>&1; CODE=$(last_code); : >"$FAKE_LOG"
+out=$(FIVEDIVE_BROWSER_BOX_SEAT=$WS priv tap "$CODE" "$OWNER" 2>&1); rc=$?
+t  "W5 a check on a warm automated browser: no serve (no restart), the viewer is --same" "0 0 1" \
+  "$rc $(grep -c '^serve' "$FAKE_LOG") $(grep -c -- ' --same$' "$FAKE_LOG")"
+tc "W5 ... still a challenge to the plugin" "kind=challenge" "$out"
+DONE=$(sed -n 's/^done=//p' <<<"$out"); : >"$FAKE_LOG"
+out=$(FIVEDIVE_BROWSER_BOX_SEAT=$WS priv done "$DONE" "$OWNER" 2>&1); rc=$?
+t  "W6 its Done serves nothing back and reloads nothing: the window is read where it is" "0 viewer-revoke futuretools.io|handoff futuretools.io --status" \
+  "$rc $(tr '\n' '|' <"$FAKE_LOG" | sed 's/|$//')"
+tc "W6 ... and says what it shows (the page the owner left)" "page=https://futuretools.io/submit-a-tool?step=2" "$out"
+tc "W6 ... with no check in its title" "check=none" "$out"
+kill "$WPID" 2>/dev/null; wait "$WPID" 2>/dev/null
+reset; rm -rf "$TMP/req"/*
+FIVEDIVE_BROWSER_BOX_SEAT=$WS "$BROWSER" connect-request futuretools.io --challenge --url="$PAGE" >/dev/null 2>&1; CODE=$(last_code); : >"$FAKE_LOG"
+out=$(FIVEDIVE_BROWSER_BOX_SEAT=$WS priv tap "$CODE" "$OWNER" 2>&1); rc=$?
+t  "W7 control: with that browser gone, the check opens on its page in plain Chrome, as before" "0 serve futuretools.io --login --url=$PAGE" \
+  "$rc $(head -1 "$FAKE_LOG")"
+rm -rf "$TMP/profiles/$WS"
 
 # ---- L: local-only mode (DIVE-7559) ------------------------------------------------
 # /etc/5dive/local-only on: the Connect button travels over Telegram, so the
