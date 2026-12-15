@@ -15706,7 +15706,7 @@ if [[ $EUID -eq 0 && -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]]; then
     # `login-link` (DIVE-6219) installs box-wide services and writes /etc.
     # `claude enable|disable` (DIVE-6345) is the same policy file as adblock.
     # `asks` (DIVE-7078) reads root's request codes for the owner at a login shell.
-    asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|sign-pdf|doc-read|-h|--help|help|"") ;;
+    asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|sign-pdf|doc-read|totp|login-link|-h|--help|help|"") ;;
     *)
       # DIVE-4813: usually the caller, and for a brokered `serve` the owner.
       _drop="$(_root_drop_target "${SUDO_USER}" "$@")"

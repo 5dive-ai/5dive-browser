@@ -171,9 +171,9 @@ v1=$(vals "$S" 1 2>&1)
   || bad "D11 stand-in" "v0=${v0:0:160} n0=$n0 v1=${v1:0:80}"
 
 # D12 — the root drop lets sign-pdf and doc-read through to their own runuser.
-grep -qE '^    asks\|.*\|act-saved\|totp\|login-link\|sign-pdf\|doc-read\|' "$B" \
+grep -qE '^    asks\|.*\|act-saved\|sign-pdf\|doc-read\|totp\|login-link\|' "$B" \
   && ok "D12 sign-pdf and doc-read are kept as root by the bin's drop (they drop to the seat themselves)" \
-  || bad "D12 root drop list" "$(grep -n 'act-saved|totp' "$B" | head -2)"
+  || bad "D12 root drop list" "$(grep -n 'act-saved|sign-pdf' "$B" | head -2)"
 
 echo
 echo "browser doc-read unit: $PASS passed, $FAIL failed"
