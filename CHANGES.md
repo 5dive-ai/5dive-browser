@@ -8,6 +8,26 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added: documents in the Vault, used only after the owner's yes (DIVE-10699), 1.117.0
+- lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A
+  document the owner saved on the box (`5dive secret link --save=<name> --document`, encrypted at
+  rest) now reaches a form two ways, each asked apart so the owner knows which: an act upload step
+  `"saved":"<name>.doc"` hands the file to the site as it is, and `5dive browser doc-read <name>
+  --why=…` puts its text (a PDF) or a picture (a photo, reaped after 15 minutes) in front of the
+  agent.
+- Both ask the owner **every** time, a new kind `document` that no policy and no preset allows,
+  naming the document and where it goes. Before the yes, root hands the seat an empty stand-in, so
+  the file never leaves root for an ask; the yes is bound to the steps (an upload) or to the name
+  and the reason (a read), and spent once.
+
+### Fixed: a signature upload asks the owner, and an approved sign-pdf reaches root (DIVE-10699)
+- Both step loops rebuilt each step from a fixed list of fields and dropped `sign`, so an upload of
+  the saved signature (DIVE-10570) never read as `sign` and never asked. `sign` and `document` now
+  ride on.
+- `sign-pdf` was not in the bin's list of verbs kept as root, so on a real box its approved run was
+  dropped to the seat, re-ran itself through sudo and was dropped again. `sign-pdf` and `doc-read`
+  are kept as root now; each drops to the seat itself.
+
 ### Fixed: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704), 1.116.2
 - Box report 3593: a read that started the browser came back with no words and exit 0. The
   archive's app had not drawn yet, and its body held only a cookie banner that was still hidden.

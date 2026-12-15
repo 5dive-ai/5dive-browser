@@ -45,6 +45,12 @@ jobs:
       # signature's upload read as `sign`. Pure bash + node (the committed pdf-lib bundle), no Chrome.
       - name: sign-pdf harness
         run: bash tests/browser_sign_pdf_unit.sh
+      # DIVE-10699: a saved document is used only after the owner's yes, every time.
+      # doc-read's ask, the yes bound to the name and reason and spent once, no policy
+      # letting it through, the upload read as `document`, the empty stand-in before the
+      # yes, both step loops keeping the marks. Pure bash + node, no Chrome.
+      - name: doc-read harness
+        run: bash tests/browser_doc_read_unit.sh
       # DIVE-9706: a read's files older than 7 days are deleted by the next read; downloads,
       # .delta and fresh files stay, links are never followed. Pure bash, no Chrome.
       - name: read artifacts prune harness
