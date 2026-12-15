@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704), 1.116.1
+- Box report 3593: a read that started the browser came back with no words and exit 0. The
+  archive's app had not drawn yet, and its body held only a cookie banner that was still hidden.
+  Its hidden links counted as page content, so the browser did not look again and did not say
+  NOT READY. The same page without the banner was flagged (report 3016).
+- Blank is now judged by what a person would see. Hidden elements do not count, and the served
+  browser asks the live page itself, which also sees what a stylesheet hides. A page that draws
+  is read with its text; one that stays blank is NOT READY (exit 76, `loading_screen: "empty"`).
+  A visible form with no words is still the page.
+
 ### Fixed: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669), 1.116.0
 - An agent with its own old, signed-out copy of a site kept using that copy after the owner
   logged in to the site for the whole box through the agent's Connect: Done said
