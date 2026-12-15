@@ -99,11 +99,21 @@ out=$(FIVEDIVE_BROWSER_DOC_READ_KEEP_S=2 "$B" doc-read passport --why="the passp
 "$B" approve "$pid" >/dev/null 2>&1
 out=$(FIVEDIVE_BROWSER_DOC_READ_KEEP_S=2 "$B" doc-read passport --why="the passport number" --approved="$pid" --json 2>"$TMP/d6.err"); rc=$?
 f=$(jq -r '.files[0] // ""' <<<"$out"); d=$(dirname "$f")
-okf=0; [[ $rc -eq 0 && "$(jq -r .kind <<<"$out")" == image && -f "$f" ]] && cmp -s "$f" "$TMP/id.png" && [[ "$(stat -c %a "$d")" == 700 ]] && okf=1
+# Each check names its own failure (it2 red: one okf hid which). The directory is
+# in the seat's own TMPDIR, never the per-launch one bin/browser exports and
+# deletes when the call exits (the copy was gone before the agent could look).
+why6=""
+[[ $rc -eq 0 ]] || why6+=" rc=$rc"
+[[ "$(jq -r .kind <<<"$out" 2>/dev/null)" == image ]] || why6+=" kind=$(jq -r .kind <<<"$out" 2>/dev/null)"
+[[ "$d" == "$TMP/tmp"/5dive-doc-read.* ]] || why6+=" not-in-seat-tmpdir=$d"
+[[ -f "$f" ]] || why6+=" no-file"
+[[ -f "$f" ]] && ! cmp -s "$f" "$TMP/id.png" && why6+=" cmp-differs"
+[[ -d "$d" && "$(stat -c %a "$d")" != 700 ]] && why6+=" mode=$(stat -c %a "$d")"
 for _ in $(seq 1 40); do [[ -e "$d" ]] || break; sleep 0.25; done
-[[ $okf == 1 && ! -e "$d" ]] \
-  && ok "D6 a photo is handed over byte for byte in a 0700 directory, and the copy is gone after its timer" \
-  || bad "D6 photo" "rc=$rc okf=$okf f=$f still=$([[ -e "$d" ]] && echo yes) err=$(tail -2 "$TMP/d6.err")"
+[[ -e "$d" ]] && why6+=" not-reaped"
+[[ -z "$why6" ]] \
+  && ok "D6 a photo is handed over byte for byte in a 0700 directory of the seat's own TMPDIR, and the copy is gone after its timer" \
+  || bad "D6 photo" "$why6 f=$f err=$(tail -2 "$TMP/d6.err")"
 
 # D7 — no policy lets a document through: yolo, and even document=allow, still ask.
 echo '{"pay":"allow","publish":"allow","send":"allow","delete":"allow","sign":"allow","document":"allow"}' > "$TMP/policy.json"
