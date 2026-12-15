@@ -4156,6 +4156,14 @@ const mkpage = (kind) => { let clock = 0, keydowns = 0, pendingLand = null;
       try { return fs.readFileSync(process.env.DPWLABEL, 'utf8').trim(); } catch (e) { return ''; }
     }
     if (arg && arg.textEntryOf) { rec({ call: 'textentry', kind }); return false; }   // DIVE-7670
+    // DIVE-10704: a read's look at the LIVE page (lib/empty-page.cjs seenInPage), which
+    // sees what CSS hides. DPWSEEN fixes what a person would see: `css` nothing until
+    // the page draws (DPWLATE_MS), `drawn` drawn. Unset: no answer, as from a page
+    // that cannot be asked, and the daemon judges the html string alone.
+    if (arg && arg.drawnOf) { rec({ call: 'look', kind, at: clock });
+      if (process.env.DPWSEEN === 'css') return !late();
+      if (process.env.DPWSEEN === 'drawn') return false;
+      return undefined; }
     // DIVE-4982: the payload, from a FILE for the same reason as the label.
     if (arg && arg.payloadOf) { rec({ call: 'payload', kind, cls: arg.cls });
       try { return JSON.parse(fs.readFileSync(process.env.DPWPAYLOAD, 'utf8')); } catch (e) { return {}; } }
@@ -6577,7 +6585,7 @@ run actenv env PWHTML="$EMPTY_HTML" PWTEXT='3 непрочитанных чат�
 t  'T34j (control) the same act where the executor read text is executed (0)' 0 "$RC"
 # MUTANT: the rule taken out of a copy; the splash goes back to rc 0.
 MUT34J="$TMP/t34j-mutant"; rm -rf "$MUT34J"; cp -r "$ROOT/browser" "$MUT34J"
-sed -i 's/elif \[\[ -z "\$want" \]\] && _empty_capture "\$html" "\$tree" "\$exe"; then/elif false; then  # MUTANT (DIVE-9310)/' "$MUT34J/bin/browser"
+sed -i 's/elif \[\[ -z "\$want" \]\] && _empty_capture "\$html" "\$tree" "\$exe" "\$seen"; then/elif false; then  # MUTANT (DIVE-9310)/' "$MUT34J/bin/browser"
 t  'T34j (anchor) the mutation landed in the copy, and only there' 'yes no' \
    "$(grep -q 'MUTANT (DIVE-9310)' "$MUT34J/bin/browser" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-9310)' "$BROWSER" && echo yes || echo no)"
 rm -rf "$TMP/t34j-mut"
@@ -6832,7 +6840,7 @@ env PATH="$SPATH" "$BROWSER" serve never34.test --stop >/dev/null 2>&1
 MUT34K="$TMP/t34k-mutant"; rm -rf "$MUT34K"; cp -r "$ROOT/browser" "$MUT34K"
 perl -0pi -e 's/if \(!isTimeout\(e\)\) throw e;/throw e; \/\* MUTANT (DIVE-10483 slow) \*\//' "$MUT34K/bin/session-daemon"
 MUT34L="$TMP/t34l-mutant"; rm -rf "$MUT34L"; cp -r "$ROOT/browser" "$MUT34L"
-perl -0pi -e 's/n > 0 && emptyDocument\(html\)/false \/\* MUTANT (DIVE-10483 draw) \*\/ && emptyDocument(html)/' "$MUT34L/bin/session-daemon"
+perl -0pi -e 's/n > 0 && empty && /false \/\* MUTANT (DIVE-10483 draw) \*\/ && empty && /' "$MUT34L/bin/session-daemon"
 t  'T34m (anchor) both mutations landed, the shipped daemon is untouched' 'yes yes no' \
    "$(grep -q 'MUTANT (DIVE-10483 slow)' "$MUT34K/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483 draw)' "$MUT34L/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10483' "$DAEMONBIN" && echo yes || echo no)"
 mkprofile pagem34.test "$LIVE_DOM" >/dev/null
@@ -6845,6 +6853,115 @@ dserve drawm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon"
 dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" "$BROWSER" read drawm34.test "https://drawm34.test/"
 t  'T34m MUTANT draw: with no second look the blank shell is NOT READY again' 76 "$RC"
 env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34L/bin/session-daemon" "$BROWSER" serve drawm34.test --stop >/dev/null 2>&1
+
+# --- T34n a HIDDEN banner is not the page (DIVE-10704) ---------------------------
+# Box report 3593: a read that started the browser got the archive's body as a cookie
+# banner hidden by `style="display: none"` (two links, a sentence) beside an empty
+# <app-root>. The banner's links made both string tests call the page drawn: no second
+# look, rc 0, word_count 0. Report 3016's capture of the same page had no banner and
+# was NOT READY. Empty is now what a person would see: hidden elements do not count in
+# the html, and the served browser asks the live page, which also sees a banner hidden
+# by a stylesheet the html string cannot read.
+BANNER34N='<div role="dialog" aria-label="cookieconsent" class="cc-window cc-banner cc-invisible" style="display: none;"><span class="cc-message">Svetainėje naudojami slapukai. <a class="cc-link" href="https://bannr34.test/privacy">Daugiau</a></span><div class="cc-compliance"><a class="cc-btn cc-dismiss" tabindex="0">Supratau</a></div></div>'
+BANNERCSS34N='<div role="dialog" aria-label="cookieconsent" class="cc-window cc-banner cc-invisible"><span class="cc-message">Svetainėje naudojami slapukai. <a class="cc-link" href="https://bannr34.test/privacy">Daugiau</a></span><div class="cc-compliance"><a class="cc-btn cc-dismiss" tabindex="0">Supratau</a></div></div>'
+SHELL34N='<app-root><app-index><br-page class="main-content"><!----></br-page></app-index></app-root>'
+printf '%s' "<html><head><title>EAIS</title></head><body>$BANNER34N$SHELL34N<script src=\"main.js\"></script></body></html>" > "$TMP/t34n.dom"
+printf '%s' "<html><head><title>EAIS</title></head><body>$BANNER34N<app-root><main><h1>Elektroninė archyvų sistema</h1><p>Forty-one words of a drawn archive page.</p></main></app-root></body></html>" > "$TMP/t34n-late.dom"
+printf '%s' "<html><head><title>EAIS</title><style>.cc-invisible{display:none}</style></head><body>$BANNERCSS34N$SHELL34N</body></html>" > "$TMP/t34n-css.dom"
+FORM34N='<html><head><title>Search</title></head><body><form role="search"><input type="search" name="q"><button type="submit"></button></form></body></html>'
+printf '%s' "$FORM34N" > "$TMP/t34n-form.dom"
+meta34n() { jq -r '"\(.partial) \(.loading_screen)"' "$1/page.meta.json" 2>/dev/null; }
+# The served browser, judging the html (no live answer): the inline-hidden banner.
+mkprofile bannr34.test "$LIVE_DOM" >/dev/null
+dserve bannr34.test DPWDOM="$TMP/t34n.dom" DPWDOM_LATE="$TMP/t34n-late.dom" DPWLATE_MS=4200
+t  'T34n (precondition) the warm session is up' 0 "$RC"
+rm -rf "$TMP/t34n"; : > "$DREC"
+dwarm "$BROWSER" read bannr34.test "https://bannr34.test/search" --out="$TMP/t34n"
+t  'T34n a hidden banner beside an empty app root is waited for until the page draws: exit 0' 0 "$RC"
+[[ "$RC" == 0 ]] || printf 'T34n raw: rc=%s\nstderr: %s\n' "$RC" "$ERR"
+tc 'T34n ...with its text' 'Forty-one words of a drawn archive page.' "$(cat "$TMP/t34n/page.md" 2>/dev/null)"
+t  'T34n ...not partial, not empty' 'null null' "$(meta34n "$TMP/t34n")"
+t  'T34n ...it looked again every 500 ms until it drew' 6 "$(looks34)"
+env PATH="$SPATH" "$BROWSER" serve bannr34.test --stop >/dev/null 2>&1
+mkprofile bnever34.test "$LIVE_DOM" >/dev/null
+dserve bnever34.test DPWDOM="$TMP/t34n.dom" DPWLATE_MS=600000
+rm -rf "$TMP/t34n-never"; : > "$DREC"
+dwarm "$BROWSER" read bnever34.test "https://bnever34.test/search" --out="$TMP/t34n-never"
+t  'T34n the same page that never draws is NOT READY (76), partial, empty: never 0 with no words' '76 true empty' \
+   "$RC $(meta34n "$TMP/t34n-never")"
+tc 'T34n ...and says it shows nothing yet' '0 nodes, no text' "$ERR"
+t  'T34n ...after the looks ran out, not at once' 20 "$(looks34)"
+env PATH="$SPATH" "$BROWSER" serve bnever34.test --stop >/dev/null 2>&1
+# The live look: a banner hidden by a STYLESHEET, which no string test can see.
+t  'T34n (precondition) the html string alone calls the stylesheet-hidden banner drawn' 1 \
+   "$(node -e 'process.exit(require(process.argv[1]).emptyHtml(require("fs").readFileSync(process.argv[2], "utf8")) ? 0 : 1)' "$ROOT/browser/lib/empty-page.cjs" "$TMP/t34n-css.dom"; echo $?)"
+mkprofile bcss34.test "$LIVE_DOM" >/dev/null
+dserve bcss34.test DPWDOM="$TMP/t34n-css.dom" DPWDOM_LATE="$TMP/t34n-late.dom" DPWLATE_MS=4200 DPWSEEN=css
+rm -rf "$TMP/t34n-css"; : > "$DREC"
+dwarm "$BROWSER" read bcss34.test "https://bcss34.test/search" --out="$TMP/t34n-css"
+t  'T34n a stylesheet-hidden banner: the live look waits for the page to draw, exit 0' 0 "$RC"
+[[ "$RC" == 0 ]] || printf 'T34n css raw: rc=%s\nstderr: %s\n' "$RC" "$ERR"
+tc 'T34n ...with its text' 'Forty-one words of a drawn archive page.' "$(cat "$TMP/t34n-css/page.md" 2>/dev/null)"
+t  'T34n ...the live page was asked at every look' 'yes 6' \
+   "$([[ "$(jq -rs '[.[]|select(.call=="look" and .kind=="extra")]|length' "$DREC")" -ge 7 ]] && echo yes || echo no) $(looks34)"
+env PATH="$SPATH" "$BROWSER" serve bcss34.test --stop >/dev/null 2>&1
+mkprofile bcssn34.test "$LIVE_DOM" >/dev/null
+dserve bcssn34.test DPWDOM="$TMP/t34n-css.dom" DPWLATE_MS=600000 DPWSEEN=css
+rm -rf "$TMP/t34n-cssn"
+dwarm "$BROWSER" read bcssn34.test "https://bcssn34.test/search" --out="$TMP/t34n-cssn"
+t  'T34n a stylesheet-hidden banner that never draws is NOT READY (76), partial, empty' '76 true empty' \
+   "$RC $(meta34n "$TMP/t34n-cssn")"
+dwarm "$BROWSER" read bcssn34.test "https://bcssn34.test/a" "https://bcssn34.test/b"
+t  'T34n ...read with another page in one call, still NOT READY (76)' 76 "$RC"
+tc 'T34n ...naming it empty' '0 nodes, no text' "$ERR"
+env PATH="$SPATH" "$BROWSER" serve bcssn34.test --stop >/dev/null 2>&1
+# DIVE-9310's other half holds: a VISIBLE form with no words is the page.
+mkprofile form34.test "$LIVE_DOM" >/dev/null
+dserve form34.test DPWDOM="$TMP/t34n-form.dom" DPWSEEN=drawn
+rm -rf "$TMP/t34n-form"; : > "$DREC"
+dwarm "$BROWSER" read form34.test "https://form34.test/search" --out="$TMP/t34n-form"
+t  'T34n (control) a visible form with no words, served: exit 0, not empty, no extra look' '0 null null 0' \
+   "$RC $(meta34n "$TMP/t34n-form") $(looks34)"
+env PATH="$SPATH" "$BROWSER" serve form34.test --stop >/dev/null 2>&1
+# The cold read (--dump-dom, no live page): the string test alone, hidden-aware.
+mkprofile formcold34.test "$FORM34N" >/dev/null
+rm -rf "$TMP/t34n-formcold"
+run "$BROWSER" read formcold34.test "https://formcold34.test/" --out="$TMP/t34n-formcold"
+t  'T34n (control) the same form, cold read: exit 0, not empty' '0 null null' "$RC $(meta34n "$TMP/t34n-formcold")"
+mkprofile bcold34.test "$(cat "$TMP/t34n.dom")" >/dev/null
+rm -rf "$TMP/t34n-cold"
+run "$BROWSER" read bcold34.test "https://bcold34.test/" --out="$TMP/t34n-cold"
+t  'T34n the banner page, cold read: NOT READY (76), partial, empty' '76 true empty' "$RC $(meta34n "$TMP/t34n-cold")"
+
+# --- T34o MUTANTS (DIVE-10704): each half undone in a copy goes red ----------------
+MUT34H="$TMP/t34o-hidden"; rm -rf "$MUT34H"; cp -r "$ROOT/browser" "$MUT34H"
+perl -0pi -e 's/  s = visibleMarkup\(s\);/  s = s.replace(\/<(script|style|noscript|template)\\b[\\s\\S]*?<\\\/\\1\\s*>\/gi, " "); \/\* MUTANT (DIVE-10704 hidden) \*\//' "$MUT34H/lib/empty-page.cjs"
+MUT34V="$TMP/t34o-look"; rm -rf "$MUT34V"; cp -r "$ROOT/browser" "$MUT34V"
+perl -0pi -e "s/return typeof v === 'boolean' \? v : null;/return null; \/\* MUTANT (DIVE-10704 look) \*\//" "$MUT34V/bin/session-daemon"
+MUT34S="$TMP/t34o-seen"; rm -rf "$MUT34S"; cp -r "$ROOT/browser" "$MUT34S"
+perl -0pi -e 's/  \[\[ "\$seen" != true \]\] \|\| return 0\n/  : # MUTANT (DIVE-10704 seen)\n/' "$MUT34S/bin/browser"
+t  'T34o (anchor) all three mutations landed, the shipped files are untouched' 'yes yes yes no' \
+   "$(grep -q 'MUTANT (DIVE-10704 hidden)' "$MUT34H/lib/empty-page.cjs" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10704 look)' "$MUT34V/bin/session-daemon" && echo yes || echo no) $(grep -q 'MUTANT (DIVE-10704 seen)' "$MUT34S/bin/browser" && echo yes || echo no) $(grep -rq 'MUTANT (DIVE-10704' "$ROOT/browser" && echo yes || echo no)"
+mkprofile bcoldm34.test "$(cat "$TMP/t34n.dom")" >/dev/null
+run "$MUT34H/bin/browser" read bcoldm34.test "https://bcoldm34.test/" --out="$TMP/t34o-cold"
+t  'T34o MUTANT hidden: the cold read of the banner page is rc 0 again, as on box 3593' '0 null' \
+   "$RC $(jq -r '.loading_screen' "$TMP/t34o-cold/page.meta.json" 2>/dev/null)"
+mkprofile bneverm34.test "$LIVE_DOM" >/dev/null
+dserve bneverm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34H/bin/session-daemon" DPWDOM="$TMP/t34n.dom" DPWLATE_MS=600000
+: > "$DREC"
+dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34H/bin/session-daemon" "$MUT34H/bin/browser" read bneverm34.test "https://bneverm34.test/search"
+t  'T34o MUTANT hidden: served, no second look and rc 0 with no words' '0 0' "$RC $(looks34)"
+env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34H/bin/session-daemon" "$BROWSER" serve bneverm34.test --stop >/dev/null 2>&1
+mkprofile bcssm34.test "$LIVE_DOM" >/dev/null
+dserve bcssm34.test FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34V/bin/session-daemon" DPWDOM="$TMP/t34n-css.dom" DPWLATE_MS=600000 DPWSEEN=css
+dwarm env FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34V/bin/session-daemon" "$BROWSER" read bcssm34.test "https://bcssm34.test/search"
+t  'T34o MUTANT look: without the live look the stylesheet-hidden banner is rc 0 again' 0 "$RC"
+env PATH="$SPATH" FIVEDIVE_BROWSER_SESSION_DAEMON="$MUT34V/bin/session-daemon" "$BROWSER" serve bcssm34.test --stop >/dev/null 2>&1
+mkprofile bcsss34.test "$LIVE_DOM" >/dev/null
+dserve bcsss34.test DPWDOM="$TMP/t34n-css.dom" DPWLATE_MS=600000 DPWSEEN=css
+dwarm "$MUT34S/bin/browser" read bcsss34.test "https://bcsss34.test/search"
+t  'T34o MUTANT seen: a CLI that ignores the look exits 0 on the same page' 0 "$RC"
+env PATH="$SPATH" "$BROWSER" serve bcsss34.test --stop >/dev/null 2>&1
 
 # --- T34f MUTANT: gut the wait in a copy, and T34d must go red ----------------
 # Non-vacuous both ways: the UNMUTATED copy passes T34d's claim first.
