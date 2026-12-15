@@ -8,7 +8,7 @@ that file stays where it is.
 
 ## Unreleased
 
-### Fixed: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704), 1.116.1
+### Fixed: a page behind a hidden cookie banner is waited for, not read as empty (DIVE-10704), 1.116.2
 - Box report 3593: a read that started the browser came back with no words and exit 0. The
   archive's app had not drawn yet, and its body held only a cookie banner that was still hidden.
   Its hidden links counted as page content, so the browser did not look again and did not say
@@ -17,6 +17,14 @@ that file stays where it is.
   browser asks the live page itself, which also sees what a stylesheet hides. A page that draws
   is read with its text; one that stays blank is NOT READY (exit 76, `loading_screen: "empty"`).
   A visible form with no words is still the page.
+
+### Fixed: a box that cannot show a browser no longer sends the owner a Connect button (DIVE-10708), 1.116.1
+- An agent on a box with no browser viewer (no x11vnc, no websockify) ran `connect-request`, was
+  told "asked the owner", and the owner's tap was the first thing to fail ("this box cannot hand
+  out a browser viewer"). It happened to lodar on 2026-12-15, asked from poke-two.
+- The ask now checks Xvfb, x11vnc and websockify before a code is minted or a message sent, and
+  refuses with exit 69, naming what is missing. The owner-shell ask (no Telegram) is unchanged.
+- Check: the connect-request unit harness, arms V1-V5.
 
 ### Fixed: after the owner logs in through an agent's Connect and taps Done, that agent uses the login (DIVE-10669), 1.116.0
 - An agent with its own old, signed-out copy of a site kept using that copy after the owner

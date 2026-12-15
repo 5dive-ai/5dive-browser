@@ -648,6 +648,23 @@ t  "W7 control: with that browser gone, the check opens on its page in plain Chr
   "$rc $(head -1 "$FAKE_LOG")"
 rm -rf "$TMP/profiles/$WS"
 
+# ---- V: a box that cannot show a browser (DIVE-10708) ---------------------------
+# main asked from poke-two, which has no x11vnc and no websockify: the ask said
+# "asked the owner", and lodar's tap was the first thing to fail. The box's own
+# viewer packages are checked before anything is sent; the harness names them.
+reset; rm -rf "$TMP/req"/*
+out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash no-x11vnc-10708 no-websockify-10708" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+t  "V1 no viewer on this box: connect-request is refused" 69 "$rc"
+tc "V1 ... naming what is missing" "missing no-x11vnc-10708, no-websockify-10708" "$out"
+tc "V1 ... and saying nothing was sent" "nothing was sent: this box cannot show your owner a browser" "$out"
+t  "V2 no viewer: nothing reached the Telegram API" 0 "$(grep -c '"/bot' "$TMP/stub.log" 2>/dev/null || true)"
+t  "V3 no viewer: no request code was minted" 0 "$(ls "$TMP/req" | wc -l)"
+out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+t  "V4 the viewer is here: the ask goes out" 0 "$rc"
+tc "V4 ... as before" "asked the owner to connect booking.com" "$out"
+reset; rm -rf "$TMP/req"/*
+tc "V5 a real box checks Xvfb, x11vnc and websockify" 'CONNECT_VIEWER_NEEDS="Xvfb x11vnc websockify"' "$(grep -E '^CONNECT_VIEWER_NEEDS=' "$BROWSER")"
+
 # ---- L: local-only mode (DIVE-7559) ------------------------------------------------
 # /etc/5dive/local-only on: the Connect button travels over Telegram, so the
 # request is refused before a code is minted, and nothing reaches the Bot API.
@@ -1038,7 +1055,7 @@ seam_block=$(awk '/^if \[\[ \$EUID -ne 0 \]\]; then$/{p=1} p{print} p&&/^fi$/{p=
 t  "S0 the scan reads every non-root block" "$(grep -c '^if \[\[ \$EUID -ne 0 \]\]; then$' "$BROWSER")" "$(grep -c '^if \[\[ \$EUID -ne 0 \]\]; then$' <<<"$seam_block")"
 for v in FIVEDIVE_BROWSER_CONNECT_DIR FIVEDIVE_CONNECTOR_DIR FIVEDIVE_CONNECTORD_ENV FIVEDIVE_PROVISIONING_ENV FIVEDIVE_SHELLD_URL FIVEDIVE_TELEGRAM_API FIVEDIVE_BROWSER_CONNECT_SELF FIVEDIVE_BROWSER_CONNECT_PRIV \
          FIVEDIVE_BROWSER_SSH_USER FIVEDIVE_BROWSER_SSH_ADDR FIVEDIVE_BROWSER_CONNECT_LOOK_S FIVEDIVE_BROWSER_WAKE_PRIV FIVEDIVE_BROWSER_SERVE_MIN_MB FIVEDIVE_BROWSER_MEMINFO FIVEDIVE_BROWSER_SUDOERS_DIR FIVEDIVE_BROWSER_VISUDO \
-         FIVEDIVE_BROWSER_SAVED_CLI FIVEDIVE_BROWSER_SAVED_ROOT_SEAM FIVEDIVE_BROWSER_TOTP_MIN_LEFT_S FIVEDIVE_BROWSER_ASKS_DIR FIVEDIVE_BROWSER_PROFILE_D; do
+         FIVEDIVE_BROWSER_SAVED_CLI FIVEDIVE_BROWSER_SAVED_ROOT_SEAM FIVEDIVE_BROWSER_TOTP_MIN_LEFT_S FIVEDIVE_BROWSER_ASKS_DIR FIVEDIVE_BROWSER_PROFILE_D FIVEDIVE_BROWSER_VIEWER_NEEDS; do
   t "S1 $v is used at all (a seam the file never reads grades nothing)" 1 "$(( $(grep -c "$v" "$BROWSER") > 0 ))"
   t "S1 $v is read only inside the non-root block" "$(grep -c "$v" "$BROWSER")" "$(grep -c "$v" <<<"$seam_block")"
 done
