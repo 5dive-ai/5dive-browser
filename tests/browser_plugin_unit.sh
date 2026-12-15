@@ -359,7 +359,7 @@ t  'T2c6 a root caller with SUDO_USER re-executes as the seat before touching a 
 # relay seat itself, only for serve/viewer/status. Dropped to the CALLER, it
 # would be the agent registering its own bind — the one thing the owner's tap
 # exists to prevent.
-t  'T2c7 ...but asks, setup, adblock, config, the owner'"'"'s approve and the Connect relay stay root'"'"'s' 'yes' "$(grep -A20 'if \[\[ \$EUID -eq 0 && -n "\${SUDO_USER:-}"' "$ROOT/browser/bin/browser" | grep -q '^\s*asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|-h|--help|help|"") ;;' && echo yes || echo no)"
+t  'T2c7 ...but asks, setup, adblock, config, the owner'"'"'s approve and the Connect relay stay root'"'"'s' 'yes' "$(grep -A20 'if \[\[ \$EUID -eq 0 && -n "\${SUDO_USER:-}"' "$ROOT/browser/bin/browser" | grep -q '^\s*asks|setup|adblock|config|approve|approvals|adapters|_connect|_serve-offered|_join-offered|claude-box|act-saved|totp|login-link|sign-pdf|doc-read|-h|--help|help|"") ;;' && echo yes || echo no)"
 # DIVE-4997 added `adapters` (the owner's approve/reject/pending of a reflex
 # login check: root reads every seat's proposals and writes AS the seat), so six.
 # DIVE-5336 added `totp`, and only its `import` reaches the list (every other
@@ -383,7 +383,15 @@ t  'T2c7 ...but asks, setup, adblock, config, the owner'"'"'s approve and the Co
 # DIVE-7168 added `_join-offered`: a seat's new site joins the box seat's sign-in
 # group, which only root can write; it re-derives the caller and drops to the box
 # seat itself. Fourteen.
-t  'T2c8 ...and no OTHER verb joined them' '14' "$(grep -A20 'if \[\[ \$EUID -eq 0 && -n "\${SUDO_USER:-}"' "$ROOT/browser/bin/browser" | grep -oP '^\s+\K[a-z_|-]+(?=\|-h\|--help)' | tr '|' '\n' | grep -c .)"
+# DIVE-10699 added `sign-pdf`: an approved run reads the owner's saved signature
+# from root's Vault, then writes the signed PDF as the seat itself (runuser).
+# Dropped to the caller, the approved run re-ran itself through sudo and was
+# dropped again, so the owner's yes never reached the Vault. Fifteen.
+# DIVE-10699 added `doc-read`: an approved run decrypts the owner's saved
+# document (root-only, under the Vault key) and hands the text to the seat. The
+# seat cannot read the store, so dropped it could never answer. Sixteen. The
+# case line still sits 17 lines below the guard (the verbs' comment is above it).
+t  'T2c8 ...and no OTHER verb joined them' '16' "$(grep -A20 'if \[\[ \$EUID -eq 0 && -n "\${SUDO_USER:-}"' "$ROOT/browser/bin/browser" | grep -oP '^\s+\K[a-z_|-]+(?=\|-h\|--help)' | tr '|' '\n' | grep -c .)"
 
 # DIVE-4813 — WHICH SEAT ROOT BECOMES. An admin agent asked to open a site the
 # box had connected under `claude` and was told to run `sudo -u claude 5dive
