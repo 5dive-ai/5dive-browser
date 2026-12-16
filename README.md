@@ -1,6 +1,6 @@
 # 5dive browser
 
-**Your agent needs your logged-in accounts. It should never have your passwords.**
+**A real Chrome for your AI agent, on your own server. It works any site like you would, signed in as you, clears codes and robot checks itself, and keeps going with your laptop closed.**
 
 **Docs: [5dive.ai/docs/5dive-browser](https://5dive.ai/docs/5dive-browser)**
 
