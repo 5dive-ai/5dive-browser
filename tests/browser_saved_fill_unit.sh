@@ -322,6 +322,35 @@ arm 'V8f a login on the same act is still bound (only the card is exempt)' 'GITH
   "$(vact "https://pay.one.test/checkout" '[{"op":"fill","selector":"#cn","saved":"visa.number"},{"op":"fill","selector":"#pw","saved":"github.password"}]' "$TMP/v8c"; cat "$VCON/saved.hosts" 2>/dev/null)"
 arm 'V8g "visa.pin" is refused' 'refused untyped' "$(s5 '[{"op":"fill","selector":"#cn","saved":"visa.pin"}]')"
 rm -f "$VCON/saved.hosts"
+
+# V9: DIVE-10780, an act on the page the served browser already holds. `act <url>`
+# for that page drops the URL (DIVE-6247), so root's half had no start and refused
+# with "names the page it starts on" while the other rule said "give act no URL":
+# every saved login and document upload there was exit 64 both ways. The start is
+# now the page the browser was left on (its crumb); the driver still checks a
+# login's host where it types.
+vsite() {  # vsite <site> <steps> — an act with NO URL
+  : > "$PWREC"; : > "$FAKE5_LOG"
+  run env FIVEDIVE_BROWSER_SAVED_SUDO="$TMP/seam-rail" FIVEDIVE_BROWSER_SAVED_CLI="${VCLI:-$TMP/fake-5dive}" \
+    FIVEDIVE_BROWSER_CONNECTORS_DIR="$VCON" FIVEDIVE_BROWSER_TOTP_MIN_LEFT_S=0 "$BROWSER" act "$1" --steps="$2" --out="$TMP/v9o"
+}
+CRUMB="$FIVEDIVE_BROWSER_PROFILE_ROOT/$SEAT/.5dive-last-page"
+printf '%s\t%s\t%s\n' pay.three.test "$(date +%s)" "https://pay.three.test/upload" > "$CRUMB"
+vsite pay.three.test '[{"op":"fill","selector":"#cn","saved":"visa.number"}]'
+arm 'V9a no URL, the served page is pay.three.test: root asks _reveal for THAT host, not "names the page"' "yes no" \
+  "$(has "--host=pay.three.test visa.number" "$(cat "$FAKE5_LOG")") $(has 'names the page it starts on' "$ERR")"
+vsite pay.three.test '[{"op":"upload","selector":"input[type=file]","saved":"qa-test-doc.doc"}]'
+arm 'V9b a saved document upload with no URL is not refused for a missing start, and reads no Vault before the yes' "no no" \
+  "$(has 'names the page it starts on' "$ERR") $(has '_reveal' "$(cat "$FAKE5_LOG")")"
+printf '%s\t%s\t%s\n' other.site.test "$(date +%s)" "https://other.site.test/x" > "$CRUMB"
+vsite pay.three.test '[{"op":"fill","selector":"#cn","saved":"visa.number"}]'
+arm 'V9c a crumb of ANOTHER site is no start: refused, names the page, no _reveal' "yes yes no" \
+  "$([[ "$RC" != 0 ]] && echo yes || echo no) $(has 'names the page it starts on' "$ERR") $(has '_reveal' "$(cat "$FAKE5_LOG")")"
+rm -f "$CRUMB"
+vsite pay.three.test '[{"op":"fill","selector":"#cn","saved":"visa.number"}]'
+arm 'V9d no crumb, no URL, no goto: still refused before the Vault is read' "yes yes no" \
+  "$([[ "$RC" != 0 ]] && echo yes || echo no) $(has 'names the page it starts on' "$ERR") $(has '_reveal' "$(cat "$FAKE5_LOG")")"
+rm -f "$VCON/saved.hosts"
 export PWHTML="$S_PWHTML" PWTEXT="$S_PWTEXT"
 
 # ================================================================ R  root's half

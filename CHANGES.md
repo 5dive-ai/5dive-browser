@@ -8,6 +8,17 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: a saved document or login on the page the browser already holds (DIVE-10780), 1.117.1
+- QA walk 12-16 (DIVE-10699's re-walk): an upload of a Vault document to the page the agent had
+  just opened failed five ways, all exit 64. `act <url>` for the page the served browser holds
+  drops the URL (DIVE-6247), and the saved-value hop through root then refused for a missing
+  start page ("names the page it starts on"), while the first rule said "give act no URL".
+- The start is now the page that browser was left on (the same crumb the first rule reads), for
+  that profile only and within its 15 minutes. A login's host is still checked by the driver on
+  the page at the moment it types, so the crumb only decides where the act starts.
+- The use-browser skill's trigger line names Vault documents, so "upload my Vault document <name>"
+  reaches `doc-read` and the `"saved":"<name>.doc"` upload instead of a search of the box's folders.
+
 ### Added: documents in the Vault, used only after the owner's yes (DIVE-10699), 1.117.0
 - lodar 12-15: «can we also add documents to vault? like company papers / ids / contracts?». A
   document the owner saved on the box (`5dive secret link --save=<name> --document`, encrypted at
