@@ -390,12 +390,14 @@ arm 'E2 suffixed profile web.telegram.org_work inherits single_tab=true + confli
   "$(jq -r '.single_tab // false' <<<"$e_work") $(jq -r 'if (.conflict // "") != "" then "yes" else "no" end' <<<"$e_work")"
 
 # ================================================================ N  negative control
-if git rev-parse --verify main >/dev/null 2>&1 && [[ "$(git rev-parse main)" != "$(git rev-parse HEAD)" || -n "$(git status --porcelain browser/bin/session-daemon)" ]]; then
+# Pinned pre-fix base (1.117.1), not `main`, so CI runs N1 both on the PR and after merge.
+PRE_BASE=3495fbe
+if git cat-file -e "$PRE_BASE:browser/bin/session-daemon" 2>/dev/null; then
   mkdir -p "$TMP/pre/bin"
   ln -s "$ROOT/browser/lib" "$TMP/pre/lib"
   ln -s "$ROOT/browser/.claude-plugin" "$TMP/pre/.claude-plugin"
   PRE_D="$TMP/pre/bin/session-daemon"
-  git show main:browser/bin/session-daemon > "$PRE_D"
+  git show "$PRE_BASE:browser/bin/session-daemon" > "$PRE_D"
   chmod +x "$PRE_D"
   IFS='|' read -r pn sn ln pidn <<<"$(start_daemon neg "$PRE_D" '[{"url":"about:blank"}]' 'https://web.telegram.org/a/')"
   o_np=$(dcall "$sn" "$PROBE_TG")
@@ -406,7 +408,7 @@ if git rev-parse --verify main >/dev/null 2>&1 && [[ "$(git rev-parse main)" != 
   arm 'N1 negative control (pre-fix session-daemon): opens 2 concurrent telegram tabs and triggers Many sessions' \
     'yes 2' "$( (( n_cf > 0 )) && echo yes || echo no ) $n_max"
 else
-  SKIP=$((SKIP+1)); echo 'SKIP: N1 — pre-fix main commit not distinct'
+  SKIP=$((SKIP+1)); echo "SKIP: N1 — pre-fix base $PRE_BASE not in history"
 fi
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"

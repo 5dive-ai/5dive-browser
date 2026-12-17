@@ -1363,41 +1363,33 @@ async function readRequest(ctx, req, send, end, profile, cdpHand) {
           // page it was opened at), so it is looked at again while empty, too.
           return { url, ok: true, ...(await drawn(shown, t0)), shown: true };
         }
+        let target;
         if (singleTab && shown) {
           // Reuse the one tab sequentially instead of opening a competing tab (DIVE-10842).
           if (cdpHand || (profile && viewerLive(profile))) {
             throw new Error('a person is using this single-tab window, so it was not navigated away');
           }
-          const watch = !Number(req.wait) && typeof shown.context === 'function' ? aria.requestWatch(shown) : null;
-          try {
-            await goTo(shown, url);
-          } catch (e) {
-            if (!isTimeout(e)) throw e;
-            const html = await shown.content();
-            return { url, ok: true, html, partial: true,
-              note: `${url} had not finished loading after ${Math.round(READ_GOTO_MS / 1000)} s; this is what had loaded by then` };
-          }
-          const inter = await aria.waitInterstitial(shown, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
-          await aria.settleQuiet(shown, settle, watch);
-          const got = await drawn(shown, t0);
-          return { url, ok: true, ...got, ...(inter ? { interstitial: inter } : {}) };
+          target = shown;
+        } else {
+          page = scratch(popup.mine(await ctx.newPage()));
+          page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
+          target = page;
         }
-        page = scratch(popup.mine(await ctx.newPage()));
-        page.setDefaultTimeout(Number(process.env.FIVEDIVE_BROWSER_STEP_TIMEOUT || STEP_TIMEOUT));
         // The default settle ends when this tab is quiet (DIVE-6778); a --wait is waited in full.
-        const watch = !Number(req.wait) && typeof page.context === 'function' ? aria.requestWatch(page) : null;
+        const watch = !Number(req.wait) && typeof target.context === 'function' ? aria.requestWatch(target) : null;
         try {
-          await page.goto(url, { waitUntil: 'domcontentloaded', timeout: READ_GOTO_MS });
+          if (target === shown) await goTo(target, url);
+          else await target.goto(url, { waitUntil: 'domcontentloaded', timeout: READ_GOTO_MS });
         } catch (e) {
           if (!isTimeout(e)) throw e;
           // What loaded by then is the answer (DIVE-10483), not an error.
-          const html = await page.content();
+          const html = await target.content();
           return { url, ok: true, html, partial: true,
             note: `${url} had not finished loading after ${Math.round(READ_GOTO_MS / 1000)} s; this is what had loaded by then` };
         }
-        const inter = await aria.waitInterstitial(page, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
-        await aria.settleQuiet(page, settle, watch);
-        const got = await drawn(page, t0);
+        const inter = await aria.waitInterstitial(target, { timeoutMs: Math.min(READ_PAGE_MS / 2, 20000) });
+        await aria.settleQuiet(target, settle, watch);
+        const got = await drawn(target, t0);
         return { url, ok: true, ...got, ...(inter ? { interstitial: inter } : {}) };
       })(), `the page did not finish loading within ${Math.round(READ_PAGE_MS / 1000)} s; nothing of it was read`);
     } catch (e) {

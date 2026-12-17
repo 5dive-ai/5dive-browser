@@ -8740,7 +8740,7 @@ t  'T44d ...and not a class that only contains the word' 'miss miss' \
 
 # --- T44e the words ----------------------------------------------------------------------------
 tc 'T44e CHANGES.md carries the entry' 'DIVE-4998' "$(cat "$ROOT/CHANGES.md")"
-tc 'T44e the README row names the marker that ships' "$TGIN" "$(cat "$ROOT/browser/README.md")"
+tc 'T44e the README row names the marker that ships' "${TGIN//|/\\|}" "$(cat "$ROOT/browser/README.md")"
 tn 'T44e ...and the adapter no longer claims 0 on a logged-out render' "on a logged-out cold profile's own render, it matched 0" \
    "$(jq -r '._comment' "$TGA")"
 
