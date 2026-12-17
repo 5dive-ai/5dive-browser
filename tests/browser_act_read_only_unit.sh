@@ -200,7 +200,7 @@ arm 'S2 (control) the same plan with the old report: the sentinel comes back' ye
 # ================================================================ B  bin/browser's half
 _gates_json() { echo '{"gates":[]}'; }
 eval "$(awk '/^_act_session\(\) \{/{f=1} f{print} f&&/^}/{f=0}' "$BROWSER")"
-_daemon_lease_json() { echo '{}'; }; _settle_json() { echo '{}'; }; _landing_json() { echo '{}'; }
+_daemon_lease_json() { echo '{}'; }; _settle_json() { echo '{}'; }; _landing_json() { echo '{}'; }; _single_tab_json() { echo '{}'; }
 _extract_sha() { echo SHA; }; _act_downloads_unpack() { :; }; _take_extracted() { :; }
 _daemon_call() { printf '%s\n' "$2" > "$TMP/plan.sent"; cat "$CANNED"; }
 _PG_DIR=x; _ACT_STAY=0; ACT_STEP_MS=10000; _ACT_FULL=0

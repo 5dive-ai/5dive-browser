@@ -71,8 +71,10 @@ t 'S10 a ref click under a cookie banner gets 1.5 s, and says what covers it' \
 t 'S11 a cover check that throws (the element went away) keeps the 5 s' 5000 "$(c 'ref=button/Add' THROW)"
 t 'S12 NEGATIVE: a CSS selector (a recipe) keeps Playwright click exactly, no cover check' 5000 "$(c 'button.add' 'div#banner')"
 
-# The daemon's act path uses them: the act goto settles quietly, and both re-reads get the watch.
-t 'S13 session-daemon settles the act goto, the snapshot load and each read tab through settleQuiet' 3 "$(grep -c 'await aria.settleQuiet(page, [a-z]*, watch)' browser/bin/session-daemon)"
+# The daemon's act path uses them: the act goto, the snapshot load, each read tab, and (DIVE-10842)
+# the two single-tab conflict-heal reloads in planRequest (pre-loop heal and goto-stay heal) settle
+# quietly, and both re-reads get the watch.
+t 'S13 session-daemon settles the act goto, snapshot load, read tabs, and both single-tab heal reloads through settleQuiet' 5 "$(grep -c 'await aria.settleQuiet(page, [a-z]*, watch)' browser/bin/session-daemon)"
 t 'S14 session-daemon hands the watch to both act re-reads (done and failed)' 2 "$(grep -c 'await sendReport(page, req, send, {.*watch' browser/bin/session-daemon)"
 t 'S15 session-daemon stops the watch wherever the plan ends after it started' 3 "$(grep -c '^ *done();' browser/bin/session-daemon)"
 

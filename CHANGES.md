@@ -8,6 +8,20 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: single-tab sites like Telegram Web stay on one tab across probes and verbs (DIVE-10842), 1.117.3
+- Every warm `act`, `snapshot`, `read`, `shot`, `tree`, `status` and scheduled `probe-all` ran
+  `probeRequest` in a fresh tab (`ctx.newPage()`) while the working tab was already open on
+  `web.telegram.org`. Opening that second tab tripped Telegram Web's origin-wide tab lock,
+  kicking the working tab into `[Inactive] Many sessions. So conflict... Reload App`, and the next
+  verb's `stay` check reused that inactive tab without reloading it.
+- Adapters can now set `probe.single_tab: true` (and optional `probe.conflict_when_dom_matches`).
+  `web.telegram.org.json` enables both.
+- In `session-daemon`, single-tab requests reuse any existing tab on that site (including an
+  in-flight `startUrl` navigation on tab 0) across `probe`, `plan`, `snapshot`, `tree`, `read`,
+  and `render`; close stray duplicate non-opener tabs on that host; await scratch-tab teardown
+  before returning when no tab existed yet; and reload once if a kept tab is already stuck on
+  its conflict screen (never while a person is in the viewer or holds a handoff).
+
 ### Fixed: Telegram login view and probe use Web A (`/a/`) instead of Web K (`/k/`) (DIVE-10850), 1.117.2
 - On a fresh profile, Telegram Web K (`/k/`) stalled in the login view (`serve --login`): the QR
   code never rotated (>3 min) and the phone-number form had an empty Country field because K's API
