@@ -8,6 +8,21 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: single-tab sites like Telegram Web stay on one tab across probes and verbs (DIVE-10842), 1.117.2
+- Every warm `act`, `snapshot`, `read`, `shot`, `tree`, `status` and scheduled `probe-all` ran
+  `probeRequest` in a fresh tab (`ctx.newPage()` on `/k/`) while the working tab was already open
+  on `web.telegram.org/a/`. Opening that second tab tripped Telegram Web's origin-wide tab lock,
+  kicking the working tab into `[Inactive] Many sessions. So conflict... Reload App`, and the next
+  verb's `stay` check reused that inactive tab without reloading it.
+- Adapters can now set `probe.single_tab: true` (and optional `probe.conflict_when_dom_matches`).
+  `web.telegram.org.json` enables it and matches both Web K (`chatlist`) and Web A (`chat-list`)
+  as whole class names.
+- In `session-daemon`, single-tab requests reuse any existing tab on that site (including an
+  in-flight `startUrl` navigation on tab 0) across `probe`, `plan`, `snapshot`, `tree`, `read`,
+  and `render`; close stray duplicate non-opener tabs on that host; await scratch-tab teardown
+  before returning when no tab existed yet; and reload once if a kept tab is already stuck on
+  its conflict screen (never while a person is in the viewer or holds a handoff).
+
 ### Fixed: a saved document or login on the page the browser already holds (DIVE-10780), 1.117.1
 - QA walk 12-16 (DIVE-10699's re-walk): an upload of a Vault document to the page the agent had
   just opened failed five ways, all exit 64. `act <url>` for the page the served browser holds
