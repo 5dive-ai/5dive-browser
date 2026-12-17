@@ -260,6 +260,10 @@ jobs:
       # line says "acting verbs stay refused" only when they do (box report 3331).
       - name: status served look harness
         run: bash tests/browser_status_served_look_unit.sh
+      # DIVE-10850: Telegram Web login view, probe, and site-default verbs use Web A
+      # (/a/) instead of stalled Web K (/k/), and read both Web A chat-list and Web K chatlist.
+      - name: telegram web a harness
+        run: bash tests/browser_telegram_web_a_unit.sh
       # DIVE-5287: input mode. Routing through the real bin/browser with a fake
       # daemon, lib/x11.cjs unit arms, and LIVE arms against the runner's own
       # Xvfb + Chrome (real XTEST input, isTrusted, navigator.webdriver false).
