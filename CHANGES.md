@@ -8,6 +8,19 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: Telegram login view and probe use Web A (`/a/`) instead of Web K (`/k/`) (DIVE-10850), 1.117.2
+- On a fresh profile, Telegram Web K (`/k/`) stalled in the login view (`serve --login`): the QR
+  code never rotated (>3 min) and the phone-number form had an empty Country field because K's API
+  handshake (`getNearestDc`) never completed, while Web A (`/a/`) in the same Chrome rotated its QR
+  normally (3 hashes in 34 s).
+- `browser/adapters/web.telegram.org.json` now opens `https://web.telegram.org/a/` for `serve
+  --login`, `auth`, `status`/`probe-all`, and default site verbs (for both `web.telegram.org` and
+  suffixed profiles `web.telegram.org_<label>`), recognizes Web A's signed-in `chat-list` alongside
+  Web K's `chatlist` (`class="([^"]* )?(chatlist|chat-list)[ "]`), and adds Web A's phone sign-in
+  form (`auth-phone-number-form`) to the logged-out marker. Existing profiles signed in on K stay
+  signed in on A because both clients share origin `localStorage` session slots (`account1` and
+  `user_auth`).
+
 ### Fixed: a saved document or login on the page the browser already holds (DIVE-10780), 1.117.1
 - QA walk 12-16 (DIVE-10699's re-walk): an upload of a Vault document to the page the agent had
   just opened failed five ways, all exit 64. `act <url>` for the page the served browser holds

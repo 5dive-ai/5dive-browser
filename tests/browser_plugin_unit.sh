@@ -5566,18 +5566,24 @@ t  'T29f (control) ...in exactly ONE load: no adapter pays for a wait it cannot 
 # exact lie `shot` and `run` exist to refuse.
 TGA="$ROOT/browser/adapters/web.telegram.org.json"
 run jq -e . "$TGA";                                            t 'T29g the adapter is valid JSON' 0 "$RC"
-t  'T29g it probes the K app, not the bare host' 'https://web.telegram.org/k/' "$(jq -r '.probe.url' "$TGA")"
+t  'T29g it probes the A app, not the bare host or stalled K app' 'https://web.telegram.org/a/' "$(jq -r '.probe.url' "$TGA")"
 TGIN="$(jq -r '.probe.logged_in_when_dom_matches' "$TGA")"
 TGOUT="$(jq -r '.probe.logged_out_when_dom_matches' "$TGA")"
 t  'T29g it names what a LOGGED-IN page looks like' 'yes' "$([[ -n "$TGIN" && "$TGIN" != null ]] && echo yes || echo no)"
-t  'T29g the logged-in marker matches the settled chatlist' 'match' \
+t  'T29g the logged-in marker matches the settled K chatlist' 'match' \
    "$(grep -qiE "$TGIN" <<<"$CHATLIST_DOM" && echo match || echo miss)"
+t  'T29g ...and matches the settled Web A chat-list' 'match' \
+   "$(grep -qiE "$TGIN" <<<'<html><body><div class="chat-list custom-scroll"></div></body></html>' && echo match || echo miss)"
 t  'T29g ...and does NOT match the static shell both states ship' 'miss' \
    "$(grep -qiE "$TGIN" <<<"$SHELL_DOM" && echo match || echo miss)"
 t  'T29g the logged-out marker matches the rendered sign-in page' 'match' \
    "$(grep -qiE "$TGOUT" <<<"$SIGNIN_DOM" && echo match || echo miss)"
-t  'T29g ...and does NOT match a live chatlist' 'miss' \
-   "$(grep -qiE "$TGOUT" <<<"$CHATLIST_DOM" && echo match || echo miss)"
+t  'T29g ...and matches Web A QR and phone sign-in forms' 'match match' \
+   "$(grep -qiE "$TGOUT" <<<'<div id="auth-qr-form" class="custom-scroll">Log in to Telegram by QR Code</div>' && printf match || printf miss; printf ' '; \
+      grep -qiE "$TGOUT" <<<'<div id="auth-phone-number-form" class="custom-scroll"></div>' && printf match || printf miss)"
+t  'T29g ...and does NOT match a live chatlist or Web A chat-list' 'miss miss' \
+   "$(grep -qiE "$TGOUT" <<<"$CHATLIST_DOM" && printf match || printf miss; printf ' '; \
+      grep -qiE "$TGOUT" <<<'<html><body><div class="chat-list custom-scroll"></div></body></html>' && printf match || printf miss)"
 t  'T29g NEITHER marker keys on the shell, which is the whole defect' 'miss miss' \
    "$(grep -qiE "$TGOUT" <<<"$SHELL_DOM" && printf match || printf miss; printf ' '; \
       grep -qiE "$TGIN" <<<"$SHELL_DOM" && printf match || printf miss)"
@@ -8733,10 +8739,10 @@ cp "$TGA" "$TGAD"
 TGIN="$(jq -r '.probe.logged_in_when_dom_matches' "$TGA")"
 t  'T44d the marker counts 0 on the signed-out render and 1 on the signed-in one' '0 1' \
    "$(grep -oiE -- "$TGIN" <<<"$TGOUT_DOM" | wc -l | tr -d ' ') $(grep -oiE -- "$TGIN" <<<"$TGIN_DOM" | wc -l | tr -d ' ')"
-t  'T44d ...matches chatlist first, middle or last in a class list' 'match match match' \
-   "$(for c in 'chatlist a' 'a chatlist b' 'a chatlist'; do grep -qiE -- "$TGIN" <<<"<ul class=\"$c\">" && printf 'match ' || printf 'miss '; done | sed 's/ $//')"
-t  'T44d ...and not a class that only contains the word' 'miss miss' \
-   "$(for c in 'virtual-chatlist' 'chatlist-container'; do grep -qiE -- "$TGIN" <<<"<ul class=\"$c\">" && printf 'match ' || printf 'miss '; done | sed 's/ $//')"
+t  'T44d ...matches chatlist and chat-list first, middle or last in a class list' 'match match match match match match' \
+   "$(for c in 'chatlist a' 'a chatlist b' 'a chatlist' 'chat-list a' 'a chat-list b' 'a chat-list'; do grep -qiE -- "$TGIN" <<<"<div class=\"$c\">" && printf 'match ' || printf 'miss '; done | sed 's/ $//')"
+t  'T44d ...and not a class that only contains the word' 'miss miss miss miss' \
+   "$(for c in 'virtual-chatlist' 'chatlist-container' 'my-chat-list' 'chat-list-wrapper'; do grep -qiE -- "$TGIN" <<<"<div class=\"$c\">" && printf 'match ' || printf 'miss '; done | sed 's/ $//')"
 
 # --- T44e the words ----------------------------------------------------------------------------
 tc 'T44e CHANGES.md carries the entry' 'DIVE-4998' "$(cat "$ROOT/CHANGES.md")"
