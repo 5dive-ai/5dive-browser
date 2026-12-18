@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Added: the app chat's «Needs you» card gets a picture and may open inside the app (DIVE-10907), 1.118.0
+- A check or take-over ask in the 5dive app chat now carries a snapshot of the stuck page
+  (`metadata.snapshot`: a PNG of the served browser's display, written as the asking seat under
+  `~/.cache/5dive-browser/asks/`, pictures older than a day dropped) and, on a 5dive server whose
+  web address lets the app frame it, `link.embed: true`. The app draws the ask as one card and
+  opens the box's viewer in its own full-screen sheet; older apps ignore both.
+- Best effort: no served display or no node is an ask without a picture, never a failed ask. A
+  login ask (Connect) is unchanged. New `lib/ask-snapshot.cjs` (x11.cjs's GetImage, nothing to
+  install). Harness: `browser_connect_app_unit.sh` arms N1-N3.
+
 ### Fixed: single-tab sites like Telegram Web stay on one tab across probes and verbs (DIVE-10842), 1.117.3
 - Every warm `act`, `snapshot`, `read`, `shot`, `tree`, `status` and scheduled `probe-all` ran
   `probeRequest` in a fresh tab (`ctx.newPage()`) while the working tab was already open on

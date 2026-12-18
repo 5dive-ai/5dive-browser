@@ -21,6 +21,9 @@
 #      in its app chat, the link on the server's own address (shelld holds the
 #      bind); an encrypted chat (409 e2e_required) hands the ask to the seat's chat
 #      plugin outbox to seal; a Telegram owner keeps Telegram; no token, no post
+#   N  DIVE-10907, a 5dive server: a check / take-over ask carries link.embed when the
+#      box's frame policy names the app, and a snapshot of the served display in the
+#      seat's home; an older policy or no display: neither; a login ask: neither
 #   T  DIVE-10003, a 5dive server: a take-over (handoff) with no Telegram owner goes
 #      to the app chat as "Take over <site>" (refused before); with both channels the
 #      ask goes where the owner wrote last (the dashboard's last-inbound stamp vs
@@ -411,6 +414,42 @@ reset; said - 600
 out=$(priv handoff booking.com "post the draft" 2>&1); rc=$?
 t  "T7 no app stamp: a take-over still goes to Telegram" "0 0" "$rc $(posts | wc -l)"
 tc "T7 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
+# ---- N: DIVE-10907, the app's «Needs you» card: embed and the snapshot ------------------
+# A served display (display=99) and a node that answers for lib/ask-snapshot.cjs.
+mkdir -p "$TMP/profiles/claude/booking.com" "$TMP/nodebin"
+printf 'display=99\nsite=booking.com\n' >"$TMP/profiles/claude/booking.com/.5dive-serve"
+REAL_NODE=$(command -v node || echo /usr/bin/node)
+printf '#!/usr/bin/env bash\ncase "$1" in *ask-snapshot.cjs) [[ "$2" == 99 ]] && { printf "\\x89PNG-fake"; exit 0; }; exit 1 ;; esac\nexec %q "$@"\n' "$REAL_NODE" >"$TMP/nodebin/node"
+chmod +x "$TMP/nodebin/node"
+printf 'box.example.5dive.ai {\n\theader ?Content-Security-Policy "frame-ancestors '"'"'self'"'"' https://my.5dive.ai https://5dive.ai"\n}\n' >"$TMP/Caddyfile.app"
+printf 'box.example.5dive.ai {\n\theader ?Content-Security-Policy "frame-ancestors '"'"'self'"'"' https://5dive.com"\n}\n' >"$TMP/Caddyfile.old"
+card() {  # <caddyfile> <verb...>: one ask with the card's seams
+  PATH="$TMP/nodebin:$PATH" FIVEDIVE_BROWSER_CADDYFILE="$1" FIVEDIVE_BROWSER_ASK_SNAP_WAIT=0 \
+    FIVEDIVE_BROWSER_PROFILE_ROOT="$TMP/profiles" FIVEDIVE_BROWSER_BOX_SEAT=claude "${@:2}"
+}
+reset; rm -rf "$TMP/home/.claude" "$TMP/home/.cache"
+out=$(card "$TMP/Caddyfile.app" priv handoff booking.com "post the draft" 2>&1); rc=$?
+B=$(post_body)
+t  "N1 a take-over on a server that lets the app frame it: asked" "0 1" "$rc $(posts | wc -l)"
+t  "N1 ... the link says it may be drawn in the app" true "$(jq -r .metadata.link.embed <<<"$B")"
+snap=$(jq -r '.metadata.snapshot // empty' <<<"$B")
+tc "N1 ... with a picture of the page, in the asking seat's home" "$TMP/home/.cache/5dive-browser/asks/booking.com-" "$snap"
+t  "N1 ... a PNG of the served display" "PNG-fake" "$(tail -c 8 "$snap" 2>/dev/null)"
+t  "N1 ... and Done / Not now as before" "browser-done-booking.com Done|Not now" "$(jq -r '"\(.metadata.question.id) \([.metadata.question.options[].label] | join("|"))"' <<<"$B")"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+reset; rm -f "$TMP/profiles/claude/booking.com/.5dive-serve"
+out=$(card "$TMP/Caddyfile.old" priv handoff booking.com "post the draft" 2>&1); rc=$?
+B=$(post_body)
+t  "N2 an older frame policy and no served display: still asked" "0 1" "$rc $(posts | wc -l)"
+t  "N2 ... no embed, no picture: the card opens a tab" "null null" "$(jq -r '"\(.metadata.link.embed) \(.metadata.snapshot)"' <<<"$B")"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+reset; printf 'display=99\nsite=booking.com\n' >"$TMP/profiles/claude/booking.com/.5dive-serve"
+out=$(card "$TMP/Caddyfile.app" "$BROWSER" connect-request booking.com 2>&1); rc=$?
+B=$(post_body)
+t  "N3 a login ask is unchanged: no embed, no picture" "0 Connect booking.com null null" "$rc $(jq -r '"\(.metadata.link.label) \(.metadata.link.embed) \(.metadata.snapshot)"' <<<"$B")"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+rm -rf "$TMP/home/.cache"
+
 # T8: the pre-fix tree on the same fixtures: refused with no Telegram, Telegram with both.
 if git cat-file -e "$BASE10003:browser/bin/browser" 2>/dev/null; then
   git show "$BASE10003:browser/bin/browser" >"$TMP/browser-10003"; chmod +x "$TMP/browser-10003"
