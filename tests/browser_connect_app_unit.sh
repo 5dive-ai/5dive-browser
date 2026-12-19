@@ -155,6 +155,12 @@ tc "A1 ... names the next step" "5dive browser connect-done booking.com" "$out"
 tn "A1 ... with no link in it" "/browser/viewer/" "$out"
 t  "A2 exactly one message was posted" 1 "$(posts | wc -l)"
 t  "A2 ... with the box token" "Bearer box-token-0000" "$(posts | jq -r .auth)"
+# A2k (DIVE-11001): box-api.env next to connectord.env -> its key is the bearer.
+printf 'BOX_API_TOKEN=box-api-key-1111\n' >"$TMP/box-api.env"; reset
+"$BROWSER" connect-request booking.com --reason="to check this week's orders" >/dev/null 2>&1
+t  "A2k box-api.env there: the app chat gets its key, not the dashboard key" "Bearer box-api-key-1111" "$(posts | jq -r .auth)"
+rm -f "$TMP/box-api.env"; reset
+"$BROWSER" connect-request booking.com --reason="to check this week's orders" >/dev/null 2>&1
 B=$(post_body)
 t  "A2 ... as this agent" "$WHO" "$(jq -r .agent <<<"$B")"
 tc "A2 ... asking for a login on the site" "$WHO asks you to log in to booking.com in the browser on your server." "$(jq -r .body <<<"$B")"
