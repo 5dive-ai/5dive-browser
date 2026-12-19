@@ -8,6 +8,12 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the app chat is reached with the server's own key for 5dive's API (DIVE-11001), 1.118.1
+- A login, check or take-over ask posted to the owner's 5dive app chat now reads the server's key
+  for 5dive's API from `/etc/5dive/box-api.env` (next to `connectord.env`) when that file is
+  there, and the `connectord.env` key only while it is not (a server that has not updated yet).
+  The local viewer bind is unchanged. Harness: `browser_connect_app_unit.sh` arm A2k.
+
 ### Added: the app chat's «Needs you» card gets a picture and may open inside the app (DIVE-10907), 1.118.0
 - A check or take-over ask in the 5dive app chat now carries a snapshot of the stuck page
   (`metadata.snapshot`: a PNG of the served browser's display, written as the asking seat under
