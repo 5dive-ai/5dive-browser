@@ -47,6 +47,8 @@ _daemon_call() {
   esac
 }
 STUBS
+    # the liveness helper the lease section calls (DIVE-11063): the real one, not a stub
+    sed -n '/^_pid_alive() {/,/^}/p' "$src"
     sed -n "${a},$((b-1))p" "$src"
   } > "$out"
 }
