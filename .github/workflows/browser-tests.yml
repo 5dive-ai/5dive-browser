@@ -30,6 +30,10 @@ jobs:
       # bin/browser; no Chrome, no daemon.
       - name: browser lease wait harness
         run: bash tests/browser_lease_wait_unit.sh
+      # DIVE-11063: under /proc hidepid another uid's live process has no /proc entry; the
+      # lock and lease checks still call it alive. Four functions cut out of bin/browser, no Chrome.
+      - name: pid alive harness
+        run: bash tests/browser_pid_alive_unit.sh
       # DIVE-9666 (box report 1754): `snapshot --json` on a page tree or a delta over 128 KB
       # prints one JSON object instead of dying on jq's "Argument list too long". The real
       # bin/browser on a fake executor; no Chrome. Two mutants put each back on argv.

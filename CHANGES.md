@@ -8,6 +8,11 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: another agent's live browser is never taken for a dead one (DIVE-11063), 1.118.2
+- On a server that hides other users' processes, a profile lock or a lease held by another agent
+  was read as abandoned: its process is invisible, not gone. The check now asks the system whether
+  the process exists (it answers "not yours" for a live one), so the lock and the lease stay put.
+
 ### Fixed: the app chat is reached with the server's own key for 5dive's API (DIVE-11001), 1.118.1
 - A login, check or take-over ask posted to the owner's 5dive app chat now reads the server's key
   for 5dive's API from `/etc/5dive/box-api.env` (next to `connectord.env`) when that file is
