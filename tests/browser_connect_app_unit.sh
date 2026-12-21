@@ -434,15 +434,32 @@ card() {  # <caddyfile> <verb...>: one ask with the card's seams
     FIVEDIVE_BROWSER_PROFILE_ROOT="$TMP/profiles" FIVEDIVE_BROWSER_BOX_SEAT=claude "${@:2}"
 }
 reset; rm -rf "$TMP/home/.claude" "$TMP/home/.cache"
+# DIVE-11100: a seat's ~/.cache/5dive-browser is 0700 (profiles, tmp); the picture must not sit under it.
+mkdir -p "$TMP/home/.cache" && chmod 755 "$TMP/home/.cache" && mkdir -m 700 "$TMP/home/.cache/5dive-browser"
+mkdir -p "$TMP/home/.cache/5dive-browser/asks" && touch -d '2 days ago' "$TMP/home/.cache/5dive-browser/asks/old.png"
 out=$(card "$TMP/Caddyfile.app" priv handoff booking.com "post the draft" 2>&1); rc=$?
 B=$(post_body)
 t  "N1 a take-over on a server that lets the app frame it: asked" "0 1" "$rc $(posts | wc -l)"
 t  "N1 ... the link says it may be drawn in the app" true "$(jq -r .metadata.link.embed <<<"$B")"
 snap=$(jq -r '.metadata.snapshot // empty' <<<"$B")
-tc "N1 ... with a picture of the page, in the asking seat's home" "$TMP/home/.cache/5dive-browser/asks/booking.com-" "$snap"
+tc "N1 ... with a picture of the page, in the asking seat's home" "$TMP/home/.5dive-browser-asks/booking.com-" "$snap"
+shut=""; d="${snap%/*}"; while [[ "$d" == "$TMP/home/"* ]]; do [[ $(( 0$(stat -c %a "$d") & 01 )) -ne 0 ]] || shut+="$d "; d="${d%/*}"; done
+t  "N1 ... in no folder the box's file reader cannot pass (not the 0700 ~/.cache/5dive-browser) (DIVE-11100)" "" "$shut"
+t  "N1 ... and the picture itself is readable by others" "4" "$(( 0$(stat -c %a "$snap" 2>/dev/null || echo 0) & 04 ))"
+t  "N1 ... a day-old picture left in the old folder is dropped" "gone" "$([[ -e "$TMP/home/.cache/5dive-browser/asks/old.png" ]] && echo kept || echo gone)"
 t  "N1 ... a PNG of the served display" "PNG-fake" "$(tail -c 8 "$snap" 2>/dev/null)"
 t  "N1 ... and Done / Not now as before" "browser-done-booking.com Done|Not now" "$(jq -r '"\(.metadata.question.id) \([.metadata.question.options[].label] | join("|"))"' <<<"$B")"
 "$BROWSER" connect-done booking.com >/dev/null 2>&1
+# DIVE-11100 (quinn): on some seats ~/.cache ITSELF is 0700; the picture must not depend on its mode.
+reset; rm -rf "$TMP/home/.cache" "$TMP/home/.5dive-browser-asks"; mkdir -m 700 "$TMP/home/.cache"
+out=$(card "$TMP/Caddyfile.app" priv handoff booking.com "post the draft" 2>&1); rc=$?
+B=$(post_body); snap=$(jq -r '.metadata.snapshot // empty' <<<"$B")
+tc "N1b a seat whose ~/.cache is 0700: still a picture, in the seat's home" "$TMP/home/.5dive-browser-asks/booking.com-" "$snap"
+shut=""; d="${snap%/*}"; while [[ "$d" == "$TMP/home/"* ]]; do [[ $(( 0$(stat -c %a "$d") & 01 )) -ne 0 ]] || shut+="$d "; d="${d%/*}"; done
+t  "N1b ... in no folder the box's file reader cannot pass (DIVE-11100)" "" "$shut"
+t  "N1b ... a PNG of the served display" "PNG-fake" "$(tail -c 8 "$snap" 2>/dev/null)"
+"$BROWSER" connect-done booking.com >/dev/null 2>&1
+chmod 755 "$TMP/home/.cache"
 reset; rm -f "$TMP/profiles/claude/booking.com/.5dive-serve"
 out=$(card "$TMP/Caddyfile.old" priv handoff booking.com "post the draft" 2>&1); rc=$?
 B=$(post_body)
