@@ -8,6 +8,12 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the picture on a check or take-over ask opens in the app (DIVE-11100), 1.118.3
+- The snapshot was written under the agent's private `~/.cache/5dive-browser` folder, which the
+  server's file reader cannot open, so the app's read of the picture failed. It is now written to
+  `~/.cache/5dive-browser-asks`, readable like any attachment; day-old pictures in the old folder
+  are dropped. Harness: `browser_connect_app_unit.sh` arm N1.
+
 ### Fixed: another agent's live browser is never taken for a dead one (DIVE-11063), 1.118.2
 - On a server that hides other users' processes, a profile lock or a lease held by another agent
   was read as abandoned: its process is invisible, not gone. The check now asks the system whether
