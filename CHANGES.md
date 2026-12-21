@@ -8,6 +8,12 @@ that file stays where it is.
 
 ## Unreleased
 
+### Changed: six more lessons from real browser jobs in the skills (DIVE-11156), 1.118.4
+- `use-browser` lessons: a sign-up refused on security grounds is a stop, a work account's admin
+  block is not a robot check, read the task again right before you post, the owner's yes is not a
+  moderator's yes, hidden words were not read, reload before you delete twice. `connect-site`: a
+  sign-in ask runs out, so read the expiry it prints. Words only; no verb changed.
+
 ### Fixed: the picture on a check or take-over ask opens in the app (DIVE-11100), 1.118.3
 - The snapshot was written under the agent's private `~/.cache/5dive-browser` folder, which the
   server's file reader cannot open, so the app's read of the picture failed. It is now written to
