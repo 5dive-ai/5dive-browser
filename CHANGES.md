@@ -8,6 +8,10 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the owner's approval settings have one place (DIVE-11276), 1.118.5
+- An installed copy reads the approval policy, the sign-in gates and the approvals from their fixed
+  place. The test settings work only in a checkout.
+
 ### Changed: six more lessons from real browser jobs in the skills (DIVE-11156), 1.118.4
 - `use-browser` lessons: a sign-up refused on security grounds is a stop, a work account's admin
   block is not a robot check, read the task again right before you post, the owner's yes is not a
