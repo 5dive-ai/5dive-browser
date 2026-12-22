@@ -148,7 +148,7 @@ AAAA=$(printf 'a%.0s' $(seq 64))
 
 # ---- A: linked, login links on ---------------------------------------------------
 links_on; reset
-out=$("$BROWSER" connect-request booking.com --reason="to check this week's orders" 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login --reason="to check this week's orders" 2>&1); rc=$?
 t  "A1 connect-request on a linked box exits 0" 0 "$rc"
 tc "A1 ... and says the owner was asked in the app chat" "asked the owner in your chat in the 5dive app" "$out"
 tc "A1 ... names the next step" "5dive browser connect-done booking.com" "$out"
@@ -157,10 +157,10 @@ t  "A2 exactly one message was posted" 1 "$(posts | wc -l)"
 t  "A2 ... with the box token" "Bearer box-token-0000" "$(posts | jq -r .auth)"
 # A2k (DIVE-11001): box-api.env next to connectord.env -> its key is the bearer.
 printf 'BOX_API_TOKEN=box-api-key-1111\n' >"$TMP/box-api.env"; reset
-"$BROWSER" connect-request booking.com --reason="to check this week's orders" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="to check this week's orders" >/dev/null 2>&1
 t  "A2k box-api.env there: the app chat gets its key, not the dashboard key" "Bearer box-api-key-1111" "$(posts | jq -r .auth)"
 rm -f "$TMP/box-api.env"; reset
-"$BROWSER" connect-request booking.com --reason="to check this week's orders" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="to check this week's orders" >/dev/null 2>&1
 B=$(post_body)
 t  "A2 ... as this agent" "$WHO" "$(jq -r .agent <<<"$B")"
 tc "A2 ... asking for a login on the site" "$WHO asks you to log in to booking.com in the browser on your server." "$(jq -r .body <<<"$B")"
@@ -221,7 +221,7 @@ tc "C3 ... and says the check is still there when it is" "A check is still on th
 
 # ---- B: no login link yet, the box's https front has a name -------------------------
 links_off; reset; export HTTPS_HOST=192.0.2.20
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "B1 with the box's front up, connect-request exits 0 at once" 0 "$rc"
 tc "B1 ... and the owner was asked" "asked the owner in your chat in the 5dive app" "$out"
 t  "B2 login links went on behind the box's front" "LINK_MODE=box|LINK_HOST=192.0.2.20|LINK_PORT=3111" "$(grep -E '^LINK_' "$FIVEDIVE_BROWSER_LINK_CONF" 2>/dev/null | tr '\n' '|' | sed 's/|$//')"
@@ -232,7 +232,7 @@ tn "B3 nothing was set up (no --via=auto)" "enable --via=auto" "$(cat "$CLI_LOG"
 
 # ---- F: no front at all: --via=auto first ------------------------------------------
 links_off; reset; export AUTO_HOST=192.0.2.30
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "F1 with no https yet, connect-request exits 0" 0 "$rc"
 tc "F1 ... and says the box sets up its address first" "setting up its secure web address first" "$out"
 tc "F2 the box's front was made with --via=auto" "ARGS --json secret https enable --via=auto" "$(cat "$CLI_LOG")"
@@ -245,7 +245,7 @@ t  "F2 one message" 1 "$(posts | wc -l)"
 if command -v script >/dev/null; then
   links_off; reset; export AUTO_HOST=192.0.2.31 AUTO_SLEEP=2
   t0=$(date +%s)
-  script -qec "env -u FIVEDIVE_BROWSER_APP_FG '$BROWSER' connect-request booking.com" /dev/null >"$TMP/f3.out" 2>&1
+  script -qec "env -u FIVEDIVE_BROWSER_APP_FG '$BROWSER' connect-request booking.com --main-login" /dev/null >"$TMP/f3.out" 2>&1
   t  "F3 the call returns before the set-up is done" yes "$( (( $(date +%s) - t0 < 2 )) && echo yes || echo no )"
   for _ in $(seq 50); do [[ -n "$(posts)" ]] && break; sleep 0.2; done
   t  "F3 ... and the link still arrives after the terminal hung up" "https://192.0.2.31/browser/viewer/booking.com/$AAAA" "$(post_body | jq -r .metadata.link.url 2>/dev/null)"
@@ -257,7 +257,7 @@ fi
 
 # ---- N: no https possible ------------------------------------------------------------
 links_off; reset
-out=$("$BROWSER" connect-request booking.com --reason="orders" 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login --reason="orders" 2>&1); rc=$?
 t  "N1 behind a router, connect-request still exits 0" 0 "$rc"
 B=$(post_body)
 tc "N2 the chat says so in one line, with the reason" "Your server has no secure web address for a link (no https name on this box: this box has no public IPv4 address" "$(jq -r .body <<<"$B")"
@@ -269,7 +269,7 @@ tc "N4 ... by name" "ARGS agent send $WHO --message-file=-" "$(cat "$CLI_LOG")"
 
 # ---- R: the API refuses the message ----------------------------------------------------
 links_on; reset; echo 500 >"$TMP/api.status"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "R1 the API refusing does not fail the agent's call" 0 "$rc"
 tc "R1 ... it says the ask waits in the login shell" "the ask waits in the owner's login shell" "$out"
 tc "R2 the view it opened was revoked" "viewer-revoke booking.com" "$(cat "$FAKE_LOG")"
@@ -282,24 +282,24 @@ links_on; reset
 mkdir -p "$TMP/home/.claude/channels/telegram"
 printf '{"allowFrom":["1234567890"],"owners":["1234567890"]}\n' >"$TMP/home/.claude/channels/telegram/access.json"
 printf 'TELEGRAM_BOT_TOKEN=000:fake\n' >"$TMP/connectors/telegram-$WHO.env"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O1 paired on Telegram and linked: the app chat first" "0 1" "$rc $(posts | wc -l)"
 t  "O1 ... and no Telegram message" 0 "$(grep -c '/tg/' "$TMP/api.log")"
 "$BROWSER" connect-done booking.com >/dev/null 2>&1
 # Not linked (no marker): Telegram, as before.
 reset; export FIVEDIVE_CHAT_ONLY_MARK="$TMP/no-marker"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O2 not linked, paired: Telegram as before, nothing posted to the app" "0 0" "$rc $(posts | wc -l)"
 tc "O2 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
 rm -rf "$TMP/home/.claude" "$TMP/connectors/telegram-$WHO.env"
 # Not linked, nobody paired: the login shell (DIVE-7078).
 reset
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O3 not linked, nobody paired: the login shell, nothing posted" "0 0" "$rc $(posts | wc -l)"
 tc "O3 ... in DIVE-7078's words" "asked in their login shell on this box" "$out"
 # Linked, but no box token: not linked.
 reset; export FIVEDIVE_CHAT_ONLY_MARK="$TMP/chat-only" FIVEDIVE_CONNECTORD_ENV="$TMP/no-connectord.env"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O4 a marker with no box token is not linked" "0 0" "$rc $(posts | wc -l)"
 export FIVEDIVE_CONNECTORD_ENV="$TMP/connectord.env"
 # ---- H: DIVE-9861, a 5dive server ---------------------------------------------------
@@ -307,7 +307,7 @@ links_off; reset
 export FIVEDIVE_PROVISIONING_ENV="$TMP/hosted.env" FIVEDIVE_SHELLD_URL="http://127.0.0.1:$PORT"
 export FIVEDIVE_API_BASE_FILE="$TMP/api-base"; printf 'http://127.0.0.1:%s\n' "$PORT" >"$TMP/api-base"
 export FIVEDIVE_CHAT_ONLY_MARK="$TMP/no-marker"
-out=$("$BROWSER" connect-request booking.com --reason="to read the 1910 book" 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login --reason="to read the 1910 book" 2>&1); rc=$?
 t  "H1 a 5dive server, no Telegram owner: connect-request exits 0" 0 "$rc"
 tc "H1 ... and says the owner was asked in the app chat" "asked the owner in your chat in the 5dive app" "$out"
 tn "H1 ... with no link in it" "/browser/viewer/" "$out"
@@ -331,7 +331,7 @@ reset
 mkdir -p "$TMP/home/.claude/channels/dashboard"
 echo 409 >"$TMP/api.status"
 printf '{"error":"This chat is encrypted. Send it from the 5dive app.","reason":"e2e_required"}' >"$TMP/api.status.body"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "H5 an encrypted chat: connect-request still exits 0" 0 "$rc"
 tc "H5 ... and says the chat plugin sends it sealed" "your chat plugin sends it sealed" "$out"
 OB=$(ls "$TMP/home/.claude/channels/dashboard/notice-outbox/"browser-connect-*.json 2>/dev/null | head -1)
@@ -347,7 +347,7 @@ t  "H6 the clear post carried no more than the refused try" 1 "$(posts | wc -l)"
 reset; rm -rf "$TMP/home/.claude"
 echo 409 >"$TMP/api.status"
 printf '{"reason":"e2e_required"}' >"$TMP/api.status.body"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "H7 encrypted with no chat plugin: refused" 69 "$rc"
 tc "H7 ... saying nobody was asked" "nobody was asked" "$out"
 tc "H7 ... the view was revoked" "viewer-revoke booking.com" "$(cat "$FAKE_LOG")"
@@ -357,13 +357,13 @@ reset
 mkdir -p "$TMP/home/.claude/channels/telegram"
 printf '{"allowFrom":["1234567890"],"owners":["1234567890"]}\n' >"$TMP/home/.claude/channels/telegram/access.json"
 printf 'TELEGRAM_BOT_TOKEN=000:fake\n' >"$TMP/connectors/telegram-$WHO.env"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "H8 a Telegram owner: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
 tc "H8 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
 rm -rf "$TMP/home/.claude" "$TMP/connectors/telegram-$WHO.env"
 # H9: no box token: nothing posted, the old refusal.
 reset; export FIVEDIVE_CONNECTORD_ENV="$TMP/no-connectord.env"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "H9 no box token: nothing to the app" "69 0" "$rc $(posts | wc -l)"
 tc "H9 ... the old words" "has no paired Telegram channel" "$out"
 export FIVEDIVE_CONNECTORD_ENV="$TMP/connectord.env"
@@ -399,7 +399,7 @@ t  "T2 Done hands the window back" 0 "$rc"
 tc "T2 ... in take-over words" "the owner is finished in booking.com: the window is back in your hands" "$out"
 # T3: gap 5, both channels, the owner wrote in the app last: the app chat, not Telegram.
 reset; tg_owner; said 30 600
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "T3 both channels, the app spoken in last: the app chat" "0 1" "$rc $(posts | wc -l)"
 t  "T3 ... and no Telegram message" 0 "$(grep -c '/tg/' "$TMP/api.log")"
 "$BROWSER" connect-done booking.com >/dev/null 2>&1
@@ -410,11 +410,11 @@ t  "T4 a take-over while the owner is in the app: the app chat" "0 1 0" "$rc $(p
 "$BROWSER" connect-done booking.com >/dev/null 2>&1
 # T5-T7: negative controls, Telegram unchanged: Telegram spoken in last, a tie, no app stamp.
 reset; said 600 30
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "T5 Telegram spoken in last: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
 tc "T5 ... a Telegram sendMessage" "/tg/bot000:fake/sendMessage" "$(cat "$TMP/api.log")"
 reset; said 60 60
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "T6 a tie: Telegram, nothing to the app" "0 0" "$rc $(posts | wc -l)"
 reset; said - 600
 out=$(priv handoff booking.com "post the draft" 2>&1); rc=$?
@@ -467,7 +467,7 @@ t  "N2 an older frame policy and no served display: still asked" "0 1" "$rc $(po
 t  "N2 ... no embed, no picture: the card opens a tab" "null null" "$(jq -r '"\(.metadata.link.embed) \(.metadata.snapshot)"' <<<"$B")"
 "$BROWSER" connect-done booking.com >/dev/null 2>&1
 reset; printf 'display=99\nsite=booking.com\n' >"$TMP/profiles/claude/booking.com/.5dive-serve"
-out=$(card "$TMP/Caddyfile.app" "$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$(card "$TMP/Caddyfile.app" "$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 B=$(post_body)
 t  "N3 a login ask is unchanged: no embed, no picture" "0 Connect booking.com null null" "$rc $(jq -r '"\(.metadata.link.label) \(.metadata.link.embed) \(.metadata.snapshot)"' <<<"$B")"
 "$BROWSER" connect-done booking.com >/dev/null 2>&1

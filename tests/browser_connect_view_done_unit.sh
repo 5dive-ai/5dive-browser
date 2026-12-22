@@ -194,7 +194,7 @@ CHAT_NOTE='[browser connect] The owner finished logging in to booking.com. `5div
 
 # ---- V: a login ask, finished from the viewer ---------------------------------
 reset
-"$BROWSER" connect-request booking.com --reason="to search hotels for you" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="to search hotels for you" >/dev/null 2>&1
 CODE=$(last_code)
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "V0 the owner's tap opens the link" 0 "$rc"
@@ -230,7 +230,7 @@ t  "V7 ... and the agent is not told twice" "" "$(cat "$SENT_LOG")"
 
 # ---- V8: the chat Done first, then the viewer's ------------------------------
 reset
-"$BROWSER" connect-request booking.com --reason="r" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
 out=$(priv tap "$(last_code)" "$OWNER" 2>&1); DONE=$(sed -n 's/^done=//p' <<<"$out"); BIND=$(last_bind)
 out=$(priv done "$DONE" "$OWNER" 2>&1); rc=$?
 t  "V8 the chat Done still works as before" 0 "$rc"
@@ -241,7 +241,7 @@ t  "V8 ... runs nothing" "" "$(cat "$FAKE_LOG")"
 
 # ---- N: not signed in yet -----------------------------------------------------
 reset
-"$BROWSER" connect-request booking.com --reason="r" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
 out=$(priv tap "$(last_code)" "$OWNER" 2>&1); DONE=$(sed -n 's/^done=//p' <<<"$out"); BIND=$(last_bind)
 : >"$TMP/ctl.signedout"; : >"$TMP/stub.log"
 out=$(vd booking.com "$BIND"); rc=$?
@@ -303,7 +303,7 @@ t  "S7 ... nor this bind on another site" "result=gone" "$(vd example.org "$SB")
 t  "S7 ... and nothing ran" "" "$(cat "$FAKE_LOG")"
 # An ASK's link whose Done was used in chat: its ticket is revoked by that Done.
 reset
-"$BROWSER" connect-request booking.com --reason="r" >/dev/null 2>&1
+"$BROWSER" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
 out=$(priv tap "$(last_code)" "$OWNER" 2>&1); DONE=$(sed -n 's/^done=//p' <<<"$out"); BIND=$(last_bind)
 ticket booking.com "$BIND" consumed
 priv done "$DONE" "$OWNER" >/dev/null 2>&1
@@ -395,7 +395,7 @@ console.log(JSON.stringify({ label: btn.textContent, shown, disabled: btn.disabl
 JS
 e2e() {  # <viewer-ui copy>  -> prints the page's view of the press
   reset
-  "$BROWSER" connect-request booking.com --reason="r" >/dev/null 2>&1
+  "$BROWSER" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
   priv tap "$(last_code)" "$OWNER" >/dev/null 2>&1
   local b; b=$(last_bind)
   # Root's bind, where a self-hosted box's root writes it for the server.

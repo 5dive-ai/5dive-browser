@@ -159,7 +159,7 @@ last_code() { jq -r 'select(.path|test("sendMessage")) | .form.reply_markup' "$T
 
 # ---- R: the request -----------------------------------------------------------
 reset
-out=$("$BROWSER" connect-request booking.com --reason="to search hotels for you" 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login --reason="to search hotels for you" 2>&1); rc=$?
 t  "R1 connect-request exits 0" 0 "$rc"
 tc "R1 it says nothing is bound until the tap" "Nothing is bound until they tap" "$out"
 msg=$(jq -c 'select(.path|test("sendMessage"))' "$TMP/stub.log")
@@ -240,7 +240,7 @@ t  "D6 Done is one-shot too" 77 "$rc"
 # VERDICT, not the reproducer command that ends `status`'s broken paragraph —
 # crystal-grove's agent channel got the raw `google-chrome --headless …` line.
 reset
-out=$("$BROWSER" connect-request booking.com --reason="d7" 2>&1)
+out=$("$BROWSER" connect-request booking.com --main-login --reason="d7" 2>&1)
 out=$(priv tap "$(last_code)" "$OWNER" 2>&1); D7=$(sed -n 's/^done=//p' <<<"$out")
 : >"$TMP/ctl.broken"
 out=$(priv done "$D7" "$OWNER" 2>&1); rc=$?
@@ -252,24 +252,24 @@ rm -f "$TMP/ctl.broken"
 
 # ---- E: failure paths never hand over a link --------------------------------------
 reset
-"$BROWSER" connect-request booking.com >/dev/null 2>&1; CODE=$(last_code)
+"$BROWSER" connect-request booking.com --main-login >/dev/null 2>&1; CODE=$(last_code)
 : >"$TMP/stub.log"; : >"$TMP/ctl.bind500"
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "E1 relay refuses the bind -> the tap fails" 69 "$rc"
 tn "E1 ... and no URL is printed" "url=" "$out"
 tc "E1 ... and the ticket is revoked" "viewer-revoke booking.com" "$(cat "$FAKE_LOG")"
 reset
-"$BROWSER" connect-request booking.com >/dev/null 2>&1; CODE=$(last_code); : >"$TMP/ctl.badpath"
+"$BROWSER" connect-request booking.com --main-login >/dev/null 2>&1; CODE=$(last_code); : >"$TMP/ctl.badpath"
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "E2 an unusable viewer path is refused" 69 "$rc"
 t  "E2 ... before any bind" 0 "$(binds)"
 reset
-"$BROWSER" connect-request booking.com >/dev/null 2>&1; CODE=$(last_code); : >"$TMP/ctl.noprofile"; : >"$FAKE_LOG"
+"$BROWSER" connect-request booking.com --main-login >/dev/null 2>&1; CODE=$(last_code); : >"$TMP/ctl.noprofile"; : >"$FAKE_LOG"
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "E3 a site with no profile is auth'd, then served" "serve|auth|serve|viewer" "$(cut -d' ' -f1 <"$FAKE_LOG" | tr '\n' '|' | sed 's/|$//')"
 t  "E3 ... and the tap still succeeds" 0 "$rc"
 reset
-"$BROWSER" connect-request booking.com >/dev/null 2>&1; CODE=$(last_code)
+"$BROWSER" connect-request booking.com --main-login >/dev/null 2>&1; CODE=$(last_code)
 f="$TMP/req/$(printf '%s' "$CODE" | sha256sum | cut -d' ' -f1)"; sed -i 's/^expires_at=.*/expires_at=1/' "$f"
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "E4 an expired button is refused" 77 "$rc"
@@ -277,25 +277,25 @@ t  "E4 ... and binds nothing" 0 "$(binds)"
 
 # ---- Q: who can be asked -----------------------------------------------------------
 reset; rm -rf "$TMP/req"/*; : >"$TMP/ctl.tgfail"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "Q1 Telegram refusing the message is a failure, not a silent success" 69 "$rc"
 t  "Q1 ... and leaves no live request behind" 0 "$(ls "$TMP/req" | wc -l | tr -d ' ')"
 reset; rm -rf "$TMP/req"/*
 mv "$TMP/home/.claude" "$TMP/home/.codex"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "Q2 a bridge without the tap handler is refused up front" 69 "$rc"
 tc "Q2 ... pointing at the dashboard" "Connected sites" "$out"
 t  "Q2 ... and sends no dead button" 0 "$(grep -c sendMessage "$TMP/stub.log")"
 mv "$TMP/home/.codex" "$TMP/home/.claude"
 printf '{"allowFrom":[]}\n' >"$TMP/home/.claude/channels/telegram/access.json"
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "Q3 no paired owner -> refused" 69 "$rc"
 printf '{"dmPolicy":"allowlist","allowFrom":["%s"],"groups":{}}\n' "$OWNER" >"$TMP/home/.claude/channels/telegram/access.json"
 out=$("$BROWSER" connect-request _public 2>&1); rc=$?
 t  "Q4 the public profile is not something to log in to" 64 "$rc"
 out=$("$BROWSER" connect-request '../etc' 2>&1); rc=$?
 t  "Q4 a traversing site name is refused" 64 "$rc"
-out=$("$BROWSER" connect-request booking.com --reason="$(printf 'a\nb\033[31m%.0s' $(seq 100))" 2>&1)
+out=$("$BROWSER" connect-request booking.com --main-login --reason="$(printf 'a\nb\033[31m%.0s' $(seq 100))" 2>&1)
 txt=$(jq -r 'select(.path|test("sendMessage")) | .form.text' "$TMP/stub.log" | tail -1)
 tn "Q5 control characters are stripped from the reason" $'\033' "$txt"
 t  "Q5 the reason is capped" 1 "$(( $(sed -n 's/^Why: //p' <<<"$txt" | wc -c) <= 201 ))"
@@ -620,7 +620,7 @@ t  "W3 Done hands that window BACK: closed, never stopped" "0 viewer-revoke book
   "$rc $(tr '\n' '|' <"$FAKE_LOG" | sed 's/|$//')"
 # A LOGIN STILL RE-SERVES PLAIN (Google refuses a sign-in typed into the automated browser).
 reset; rm -rf "$TMP/req"/*
-"$BROWSER" connect-request booking.com --reason="to search hotels" >/dev/null 2>&1; CODE=$(last_code); : >"$FAKE_LOG"
+"$BROWSER" connect-request booking.com --main-login --reason="to search hotels" >/dev/null 2>&1; CODE=$(last_code); : >"$FAKE_LOG"
 out=$(priv tap "$CODE" "$OWNER" 2>&1); rc=$?
 t  "W4 control: a login's tap still serves plain Chrome first, and its viewer is not --same" "0 serve booking.com --login 0" \
   "$rc $(head -1 "$FAKE_LOG") $(grep -c -- '--same' "$FAKE_LOG")"
@@ -653,13 +653,13 @@ rm -rf "$TMP/profiles/$WS"
 # "asked the owner", and lodar's tap was the first thing to fail. The box's own
 # viewer packages are checked before anything is sent; the harness names them.
 reset; rm -rf "$TMP/req"/*
-out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash no-x11vnc-10708 no-websockify-10708" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash no-x11vnc-10708 no-websockify-10708" "$BROWSER" connect-request booking.com --main-login --reason="to search hotels" 2>&1); rc=$?
 t  "V1 no viewer on this box: connect-request is refused" 69 "$rc"
 tc "V1 ... naming what is missing" "missing no-x11vnc-10708, no-websockify-10708" "$out"
 tc "V1 ... and saying nothing was sent" "nothing was sent: this box cannot show your owner a browser" "$out"
 t  "V2 no viewer: nothing reached the Telegram API" 0 "$(grep -c '"/bot' "$TMP/stub.log" 2>/dev/null || true)"
 t  "V3 no viewer: no request code was minted" 0 "$(ls "$TMP/req" | wc -l)"
-out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+out=$(FIVEDIVE_BROWSER_VIEWER_NEEDS="bash" "$BROWSER" connect-request booking.com --main-login --reason="to search hotels" 2>&1); rc=$?
 t  "V4 the viewer is here: the ask goes out" 0 "$rc"
 tc "V4 ... as before" "asked the owner to connect booking.com" "$out"
 reset; rm -rf "$TMP/req"/*
@@ -670,7 +670,7 @@ tc "V5 a real box checks Xvfb, x11vnc and websockify" 'CONNECT_VIEWER_NEEDS="Xvf
 # request is refused before a code is minted, and nothing reaches the Bot API.
 reset; rm -rf "$TMP/req"; mkdir -p "$TMP/req"
 : >"$TMP/local-only"
-out=$(FIVE_LOCAL_ONLY_FILE="$TMP/local-only" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+out=$(FIVE_LOCAL_ONLY_FILE="$TMP/local-only" "$BROWSER" connect-request booking.com --main-login --reason="to search hotels" 2>&1); rc=$?
 t  "L1 local-only: connect-request is refused" 69 "$rc"
 tc "L1 ... saying why" "local-only mode is on" "$out"
 t  "L2 local-only: nothing reached the Telegram API" 0 "$(grep -c '"/bot' "$TMP/stub.log" 2>/dev/null || true)"
@@ -680,7 +680,7 @@ t  "L4 local-only: a captcha handoff is refused the same way" 69 "$rc"
 t  "L4 ... and nothing reached the Telegram API" 0 "$(grep -c '"/bot' "$TMP/stub.log" 2>/dev/null || true)"
 # control: the same request with the flag file ABSENT is sent, as before.
 reset
-out=$(FIVE_LOCAL_ONLY_FILE="$TMP/no-such-flag" "$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+out=$(FIVE_LOCAL_ONLY_FILE="$TMP/no-such-flag" "$BROWSER" connect-request booking.com --main-login --reason="to search hotels" 2>&1); rc=$?
 t  "L5 flag absent: the request goes out as before (control)" 0 "$rc"
 t  "L5 ... one Telegram message" 1 "$(grep -c '"/bot' "$TMP/stub.log" 2>/dev/null || true)"
 rm -f "$TMP/local-only"
@@ -759,7 +759,7 @@ sent_to() { jq -r 'select(.path|test("sendMessage")) | .form.chat_id' "$TMP/stub
 printf '{"dmPolicy":"allowlist","allowFrom":["%s","%s"],"owners":["%s"],"groups":{}}\n' "$OWNER" "$GUEST" "$OWNER" >"$ACC"
 
 reset; rm -rf "$TMP/req"/*
-out=$("$BROWSER" connect-request booking.com --reason="to search hotels" 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login --reason="to search hotels" 2>&1); rc=$?
 t  "O1 owners set: the Connect message goes to the owner only" "0 $OWNER" "$rc $(sent_to)"
 OCODE=$(last_code)
 reset
@@ -783,7 +783,7 @@ t  "O6 ... and the guest cannot press its Done" 77 "$rc"
 # Old pairings have no owners record: every allowed DM, today's behaviour.
 printf '{"dmPolicy":"allowlist","allowFrom":["%s","%s"],"groups":{}}\n' "$OWNER" "$GUEST" >"$ACC"
 reset; rm -rf "$TMP/req"/*
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O7 owners absent: both allowed DMs are asked" "0 $OWNER $GUEST" "$rc $(sent_to)"
 OCODE=$(last_code)
 out=$(priv tap "$OCODE" "$GUEST" 2>&1); rc=$?
@@ -792,7 +792,7 @@ t  "O7 ... and either may tap" 0 "$rc"
 # An owner the bot no longer allows is nobody.
 printf '{"dmPolicy":"allowlist","allowFrom":["%s"],"owners":["%s"],"groups":{}}\n' "$GUEST" "$OWNER" >"$ACC"
 reset
-out=$("$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$("$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "O8 an owner outside allowFrom: refused, nobody messaged" "69 " "$rc $(sent_to)"
 printf '{"dmPolicy":"allowlist","allowFrom":["%s"],"groups":{}}\n' "$OWNER" >"$ACC"
 
@@ -859,7 +859,7 @@ t  "LA6 the Sign in once button is still the Connect code" yes \
    "$([[ "$(lkb '.inline_keyboard[1][0].callback_data' | tr -d '"')" =~ ^bconn:[0-9a-f]{48}$ ]] && echo yes || echo no)"
 # Another host is its own count.
 reset
-out=$("$BROWSER" login-ask booking.com 2>&1)
+out=$("$BROWSER" login-ask booking.com --main-login 2>&1)
 t  "LA7 another host's first ask: Sign in once first" '"Sign in once (recommended)"' "$(lkb '.inline_keyboard[0][0].text')"
 # An ask older than 7 days does not count.
 printf 'github.com %s\n' "$(( $(date -u +%s) - 8 * 86400 ))" >"$TMP/req/login-asks"

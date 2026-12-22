@@ -34,6 +34,10 @@ jobs:
       # lock and lease checks still call it alive. Four functions cut out of bin/browser, no Chrome.
       - name: pid alive harness
         run: bash tests/browser_pid_alive_unit.sh
+      # DIVE-11309: a site with two logins (booking.com, admin.booking.com) is asked for by name, and a
+      # page that is not drawn, or is a robot check, never reads signed in. Fake Chrome and fake daemon.
+      - name: two logins harness
+        run: bash tests/browser_two_logins_unit.sh
       # DIVE-9666 (box report 1754): `snapshot --json` on a page tree or a delta over 128 KB
       # prints one JSON object instead of dying on jq's "Argument list too long". The real
       # bin/browser on a fake executor; no Chrome. Two mutants put each back on argv.

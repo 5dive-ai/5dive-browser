@@ -101,8 +101,10 @@ NOTE='[browser connect] The owner finished logging in to booking.com. `5dive bro
 
 two_asks() {  # <bin/browser>: this seat asks, then agent-bee asks for the same site
   export FIVEDIVE_BROWSER_CONNECT_PRIV="$1"
-  "$1" connect-request booking.com --reason="to search hotels" >/dev/null 2>&1
-  OUT2=$(FIVEDIVE_BROWSER_CONNECT_CALLER=agent-bee "$1" connect-request booking.com --reason="to book" 2>&1); RC2=$?
+  # DIVE-11309: booking.com has two logins, so the ask names one; the pre-fix tree has no such flag.
+  local -a ml=(); grep -q -- "--main-login)" "$1" && ml=(--main-login)
+  "$1" connect-request booking.com "${ml[@]}" --reason="to search hotels" >/dev/null 2>&1
+  OUT2=$(FIVEDIVE_BROWSER_CONNECT_CALLER=agent-bee "$1" connect-request booking.com "${ml[@]}" --reason="to book" 2>&1); RC2=$?
   SENDS=$(sends)
 }
 chat_done() {  # <bin/browser>: the owner taps the first button, then the chat Done
@@ -137,12 +139,12 @@ t  "W5 a sign-out the box saw wakes no waiting seat" "" "$(woken)"
 t  "W5 ... and keeps it on the list for the next Done" yes "$([[ -f "$TMP/req/wait/booking.com/agent-bee" ]] && echo yes || echo no)"
 # Negative controls: another owner's seat, or another site, is asked on its own.
 reset
-"$NEW" connect-request booking.com --reason="r" >/dev/null 2>&1
-FIVEDIVE_BROWSER_CONNECT_HOME="$TMP/home2" FIVEDIVE_BROWSER_CONNECT_CALLER=agent-wasp "$NEW" connect-request booking.com --reason="r" >/dev/null 2>&1
+"$NEW" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
+FIVEDIVE_BROWSER_CONNECT_HOME="$TMP/home2" FIVEDIVE_BROWSER_CONNECT_CALLER=agent-wasp "$NEW" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
 t  "W6 NEGATIVE: a seat paired to another owner gets its own message" 2 "$(sends)"
 t  "W6 ... sent to that owner" "$OTHER" "$(jq -r 'select(.path|test("sendMessage")) | .form.chat_id' "$TMP/stub.log" | tail -1)"
 reset
-"$NEW" connect-request booking.com --reason="r" >/dev/null 2>&1
+"$NEW" connect-request booking.com --main-login --reason="r" >/dev/null 2>&1
 FIVEDIVE_BROWSER_CONNECT_CALLER=agent-bee "$NEW" connect-request github.com --reason="r" >/dev/null 2>&1
 t  "W7 NEGATIVE: another site is asked on its own" 2 "$(sends)"
 

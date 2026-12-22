@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: Booking.com for hotel owners, and a sign-in nobody made (DIVE-11309), 1.118.6
+- Asked to connect Booking.com for guest messages, an agent opened the traveller home page. Booking.com has
+  two logins, so `connect-request booking.com` now sends nothing and names both: `admin.booking.com` opens
+  "Sign in to manage your property" straight away, and `--main-login` asks for the traveller account.
+- Booking.com read as signed in when nobody had signed in: the page was looked at before its sign-in link
+  was added, or it was a robot check. It now reads signed in only when the page is drawn and has no sign-in
+  button; anything else is not connected. A traveller login never reads as the hotel's.
+- Harness: `browser_two_logins_unit.sh`, with the old adapter as the control.
+
 ### Fixed: the owner's approval settings have one place (DIVE-11276), 1.118.5
 - An installed copy reads the approval policy, the sign-in gates and the approvals from their fixed
   place. The test settings work only in a checkout.
