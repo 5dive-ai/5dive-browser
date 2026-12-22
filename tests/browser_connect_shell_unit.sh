@@ -103,7 +103,7 @@ keep() { printf '%s\n' "$1" >>"$ALL_OUT"; printf '%s' "$1"; }
 
 # ---- L: login links on, a login ------------------------------------------------
 links_on; reset
-out=$(keep "$("$BROWSER" connect-request booking.com --reason="to check this week's orders" 2>&1)"); rc=$?
+out=$(keep "$("$BROWSER" connect-request booking.com --main-login --reason="to check this week's orders" 2>&1)"); rc=$?
 t  "L1 connect-request with no channel exits 0" 0 "$rc"
 tc "L1 ... and says the ask waits in the owner's login shell" "asked in their login shell on this box" "$out"
 tc "L1 ... naming what the owner runs" "sudo 5dive browser asks" "$out"
@@ -213,7 +213,7 @@ tc "L9 the agent gets the challenge note" "[browser challenge] The owner finishe
 
 # ---- O: login links off: the same ask opens as the SSH steps --------------------
 links_off; reset
-out=$(keep "$("$BROWSER" connect-request booking.com 2>&1)"); rc=$?
+out=$(keep "$("$BROWSER" connect-request booking.com --main-login 2>&1)"); rc=$?
 t  "O1 with login links off, connect-request still exits 0" 0 "$rc"
 out=$(keep "$("$BROWSER" asks open booking.com 2>&1)"); rc=$?
 t  "O2 asks open exits 0" 0 "$rc"
@@ -252,7 +252,7 @@ tc "W2 the connect-site skill has the self-hosted, no-Telegram paragraph" "sudo 
 t  "W2 ... and it does not say dashboard" 0 "$(grep -ci dashboard <<<"$SELF")"
 t  "W2 the skill's title does not say dashboard" 0 "$(grep -m1 '^# connect-site' "$SKILL" | grep -ci dashboard)"
 t  "W2 ... nor its don't-walk-them line" 0 "$(grep -c 'walk the owner through the dashboard' "$SKILL")"
-out=$(FIVEDIVE_PROVISIONING_ENV="$TMP/hosted.env" "$BROWSER" connect-request booking.com 2>&1); rc=$?
+out=$(FIVEDIVE_PROVISIONING_ENV="$TMP/hosted.env" "$BROWSER" connect-request booking.com --main-login 2>&1); rc=$?
 t  "W3 a hosted box with no channel still refuses" 69 "$rc"
 tc "W3 ... naming its dashboard" "Ask the owner to use Connected sites in the 5dive dashboard." "$out"
 out=$("$BROWSER" asks open booking.com 2>&1); rc=$?

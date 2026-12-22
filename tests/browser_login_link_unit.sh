@@ -91,7 +91,7 @@ binds() { grep -c '"/shell/browser-viewer-bind"' "$TMP/stub.log" 2>/dev/null || 
 last_code() { jq -r 'select(.path|test("sendMessage")) | .form.reply_markup' "$TMP/stub.log" | tail -1 | jq -r '.inline_keyboard[0][0].callback_data' | sed 's/^bconn://'; }
 tap_once() {  # a fresh request and the owner's tap on it; prints the tap's output
   reset
-  "$BROWSER" connect-request booking.com --reason="log in" >/dev/null 2>&1
+  "$BROWSER" connect-request booking.com --main-login --reason="log in" >/dev/null 2>&1
   priv tap "$(last_code)" "$OWNER" 2>&1
 }
 planted() { printf 'LINK_MODE=sslip\nLINK_HOST=192-0-2-10.sslip.io\nLINK_PORT=3111\n' >"$FIVEDIVE_BROWSER_LINK_CONF"; }

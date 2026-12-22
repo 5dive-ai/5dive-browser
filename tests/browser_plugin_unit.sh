@@ -8085,7 +8085,7 @@ tn 'T39f ...so the expired session is never reported' 'session expired' "$OUT"
 mkprofile google.com "$LIVE_DOM" >/dev/null
 
 # --- T39g the words -----------------------------------------------------------------------
-tc 'T39g the README lists booking.com with its marker' '| `booking.com` | `/` | `data-testid="auth-link-in-view"` |' \
+tc 'T39g the README lists booking.com with its marker' '| `booking.com` | `/` | out: `data-testid="auth-link-in-view"` or a header sign-in button,' \
    "$(cat "$ROOT/browser/README.md")"
 tc "T39g the README lists google.com's probe" '| `google.com` | `accounts.google.com/signin/v2/identifier` | `<title>Sign in - Google Accounts</title>` |' \
    "$(cat "$ROOT/browser/README.md")"
