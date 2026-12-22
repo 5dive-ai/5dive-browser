@@ -95,8 +95,9 @@ _lift() {
       if (nm in want) { print; if ($0 !~ /\{[[:space:]]*(#.*)?$/) next; f = 1; next } }
     f { print; if (/^}/) f = 0 }' "$PWD/browser/bin/browser"
 }
-eval "$(_lift _take_extracted _derive_capture _page_fence_id _page_fence _approval_dir _page_read_file _page_read_mark)"
-for fn in _take_extracted _derive_capture _page_fence_id _page_fence _approval_dir _page_read_file _page_read_mark; do
+eval "$(_lift _take_extracted _derive_capture _page_fence_id _page_fence _own_copy_env _approval_dir _page_read_file _page_read_mark)"
+_OWN_COPY=1   # lifted out of a checkout: its own approvals dir counts (DIVE-11276)
+for fn in _take_extracted _derive_capture _page_fence_id _page_fence _own_copy_env _approval_dir _page_read_file _page_read_mark; do
   declare -F "$fn" >/dev/null || { echo "FAIL: $fn was not lifted out of bin/browser"; exit 1; }
 done
 die() { echo "DIE $*"; exit 1; }
@@ -111,8 +112,8 @@ t 'X2 ...page.md holds the text inside one per-read UNTRUSTED-PAGE fence, and th
 # An id generator that prints nothing must make the capture refuse, never spin
 # (the empty id is in every text). Bounded by timeout so a regression is a red,
 # not a hung job.
-X5=$(timeout 20 bash -c "$(declare -f _take_extracted _derive_capture _page_fence _approval_dir _page_read_file _page_read_mark die)"'
-  _page_fence_id() { :; }; READ_EXTRACTOR=/nonexistent E_UNAVAILABLE=69
+X5=$(timeout 20 bash -c "$(declare -f _take_extracted _derive_capture _page_fence _own_copy_env _approval_dir _page_read_file _page_read_mark die)"'
+  _OWN_COPY=1; _page_fence_id() { :; }; READ_EXTRACTOR=/nonexistent E_UNAVAILABLE=69
   _derive_capture "$1" "https://x.test/p" "" snapshot' _ "$D" 2>&1; echo "rc=$?")
 t 'X5 an empty fence id refuses the capture (rc 1, DIE), it does not spin' 'rc=1 yes' \
   "$(tail -1 <<<"$X5") $(grep -q '^DIE .*fence id' <<<"$X5" && echo yes || echo no)"
