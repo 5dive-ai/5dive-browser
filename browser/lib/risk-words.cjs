@@ -42,7 +42,7 @@ const WORDS = {
     sign: 'assinar documento|assinar o documento',
   },
   fr: {
-    pay: 'acheter maintenant|payer maintenant|payer|acheter|achetez|=commander|commander maintenant|commander et payer|passer la commande|passer commande|confirmer la commande|confirmer et payer|finaliser la commande|=valider la commande|=valider ma commande|s[\'’]abonner|faire un don|réserver maintenant',
+    pay: 'acheter maintenant|payer maintenant|payer|acheter|achetez|=commander|commander maintenant|commander et payer|passer la commande|passer commande|confirmer la commande|confirmer et payer|finaliser la commande|=valider la commande|=valider ma commande|s\'abonner|faire un don|réserver maintenant',
     publish: 'publier|partager|répondre|répondre à tous|commenter|republier|retweeter',
     send: 'envoyer|envoyez',
     delete: 'supprimer|effacer|=retirer|vider la corbeille',
@@ -58,7 +58,7 @@ const WORDS = {
     not: 'suche löschen|filter löschen|filter entfernen|alle filter löschen',
   },
   it: {
-    pay: 'paga ora|acquista ora|compra ora|paga|pagare|acquista|acquistare|^compra|effettua ordine|effettua l[\'’]ordine|invia ordine|conferma ordine|conferma l[\'’]ordine|completa ordine|completa l[\'’]ordine|completa acquisto|ordina e paga|ordina ora|abbonati|fai una donazione|prenota ora',
+    pay: 'paga ora|acquista ora|compra ora|paga|pagare|acquista|acquistare|^compra|effettua ordine|effettua l\'ordine|invia ordine|conferma ordine|conferma l\'ordine|completa ordine|completa l\'ordine|completa acquisto|ordina e paga|ordina ora|abbonati|fai una donazione|prenota ora',
     publish: '=pubblica|pubblica ora|pubblica post|condividi|rispondi|rispondi a tutti|commenta',
     send: 'invia|inviare',
     delete: 'elimina|eliminare|rimuovi|svuota cestino',
@@ -263,39 +263,72 @@ const SCRIPTS = 'Latin Cyrillic Greek Arabic Hebrew Devanagari Thai Han Hiragana
 // One spelling for a label and a word. Compatibility forms, case, the dotted and
 // dotless i, and letters a page writes with or without a mark (capitals drop it in
 // some scripts) are folded; other accents stay: they tell two words apart.
+// The invisible mark after an icon counts as a letter mark, so it would hide the word next to it.
 function fold(s) {
   return String(s == null ? '' : s).normalize('NFKC').toLowerCase()
-    .replace(/[\p{Cf}\u0640\u064b-\u0652\u093c]/gu, '')
+    .replace(/[\p{Cf}\ufe0e\ufe0f\u0640\u064b-\u0652\u093c]/gu, '')
     .replace(/i\u0307/g, 'i').replace(/ı/g, 'i').replace(/ß/g, 'ss')
     .replace(/ё/g, 'е').replace(/[أإآ]/g, 'ا').replace(/[يى]/g, 'ی').replace(/ك/g, 'ک')
     .replace(/ş/g, 'ș').replace(/ţ/g, 'ț').replace(/ς/g, 'σ')
     .replace(/[ά-ώ]/g, (c) => c.normalize('NFD').replace(/\p{M}/gu, '')).replace(/ς/g, 'σ')
-    .replace(/\s+/g, ' ').trim();
+    .replace(/’/g, '\'').replace(/\s+/g, ' ').trim();
 }
 
-const L = '[\\p{L}\\p{M}]';
-const alt = (list) => list.sort((a, b) => b.length - a.length).join('|');
+// LOOKED UP, NOT MATCHED BY ONE BIG PATTERN. As alternations these lists took about a
+// second to compile, and every browser command loads this file. So a label is cut into
+// its runs of letters, and what lies between two run edges is looked up in a Set: the
+// same letter bounds, for the price of a few slices.
+const RUN_RE = /[\p{L}\p{M}]+/gu;
+const runs = (s) => Array.from(s.matchAll(RUN_RE), (m) => ({ from: m.index, to: m.index + m[0].length, letter: /\p{L}/u.test(m[0]) }));
 function build(cls) {
-  const any = [], lead = [], whole = [];
+  const b = { any: new Set(), lead: new Set(), whole: new Set(), full: new Set(), openL: [], openR: [], leadOpenR: [], span: 1 };
   for (const t of Object.values(WORDS)) for (const raw of String(t[cls] || '').split('|')) {
     if (!raw) continue;
     const mode = /^[=^]/.test(raw) ? raw[0] : '';
     let w = fold(mode ? raw.slice(1) : raw);
     const openL = w.startsWith('*'), openR = w.endsWith('*');
     w = w.replace(/^\*|\*$/g, '');
-    if (mode === '=') whole.push(w);
-    else (mode === '^' ? lead : any).push(`${openL ? '' : `(?<!${L})`}${w}${openR ? '' : `(?!${L})`}`);
+    b.span = Math.max(b.span, runs(w).length);
+    if (mode === '=') { b.whole.add(w); continue; }
+    if (mode === '^') { if (openR) b.leadOpenR.push(w); else b.lead.add(w); continue; }
+    b.full.add(w);
+    if (openL) b.openL.push(w); else if (openR) b.openR.push(w); else b.any.add(w);
   }
-  return {
-    any: any.length ? new RegExp(`(?:${alt(any)})`, 'u') : null,
-    full: any.length ? new RegExp(`^(?:${alt(any)})(?: (?:${alt(any)}))*$`, 'u') : null,
-    lead: lead.length ? new RegExp(`^[^\\p{L}]*(?:${alt(lead)})`, 'u') : null,
-    // A name and a title that say the same word twice are still that one word.
-    whole: whole.length ? new RegExp(`^(?:${alt(whole)})(?: (?:${alt(whole)}))*$`, 'u') : null,
-  };
+  return b;
 }
-const RES = Object.fromEntries(['pay', 'sign', 'publish', 'send', 'delete'].map((c) => [c, build(c)]));
-const NOT_RE = build('not').any;
+const LISTS = Object.fromEntries(['pay', 'sign', 'publish', 'send', 'delete', 'not'].map((c) => [c, build(c)]));
+
+// The end of the longest word of `set` that starts at run i, as a run index, or -1.
+function at(set, span, p, rs, i) {
+  for (let j = Math.min(rs.length, i + span) - 1; j >= i; j--) if (set.has(p.slice(rs[i].from, rs[j].to))) return j;
+  return -1;
+}
+// Is a word of the list anywhere in p, or, for a ^word, where its first letter is?
+function holds(b, p) {
+  const rs = runs(p), first = rs.findIndex((r) => r.letter);
+  if (first >= 0 && (at(b.lead, b.span, p, rs, first) >= 0 || b.leadOpenR.some((w) => p.startsWith(w, rs[first].from)))) return true;
+  return rs.some((r, i) => at(b.any, b.span, p, rs, i) >= 0
+    || b.openR.some((w) => p.startsWith(w, r.from)) || b.openL.some((w) => p.endsWith(w, r.to)));
+}
+// p with every word of the `not` list taken out.
+function strike(b, p) {
+  const rs = runs(p);
+  let out = '', done = 0;
+  for (let i = 0; i < rs.length; i++) {
+    const j = at(b.any, b.span, p, rs, i);
+    if (j < 0) continue;
+    out += p.slice(done, rs[i].from) + ' · ';
+    done = rs[j].to; i = j;
+  }
+  return out + p.slice(done);
+}
+// Is the label nothing but words of the set? A name and a title that say the same word
+// twice are still that one word.
+function only(set, span, core) {
+  const ws = core.split(' '), ok = [true];
+  for (let j = 1; j <= ws.length; j++) for (let i = Math.max(0, j - span); i < j && !ok[j]; i++) ok[j] = !!ok[i] && set.has(ws.slice(i, j).join(' '));
+  return !!ok[ws.length];
+}
 // A price glued to the verb in a script with no spaces.
 const PRICE_RE = /\d[\d.,]*\s?(?:元|円|원|บาท)/gu;
 
@@ -305,6 +338,7 @@ const PRICE_RE = /\d[\d.,]*\s?(?:元|円|원|บาท)/gu;
 // a label that says one of those is not a send.
 const SHORTCUT_RE = /(?:(?<!\p{L})(?:ctrl|control|strg|ctl|cmd|command|meta)(?!\p{L})|[⌘⌃])[\s+\-‐‑–—]*(?:(?:enter|return|entrée|entree|intro|eingabe|eingabetaste|invio|giriş|enviar|ввод|введення|回车|回車|エンター|엔터)(?!\p{L})|[⏎↵↩])/iu;
 const NOT_SEND_KEY = /\b(run|execute|evaluate|query|insert|break|new line|search|find|save|apply|update|format|preview|solve|check|generate)\b/i;
+const SHORTCUT_ALL = new RegExp(SHORTCUT_RE.source, 'giu');
 function sendsByShortcut(label) {
   const l = String(label || '').normalize('NFC').replace(/\p{Cf}/gu, '');
   return SHORTCUT_RE.test(l) && !NOT_SEND_KEY.test(l);
@@ -313,17 +347,16 @@ function sendsByShortcut(label) {
 // Does this label say `cls` in one of the languages above? `c`: { goes, readForm },
 // what aria.cjs classifyLabel knows of the control.
 function says(cls, label, c = {}) {
-  const r = RES[cls];
-  if (!r) return false;
+  const b = LISTS[cls];
+  if (!b || cls === 'not') return false;
   if (cls === 'send' && c.readForm) return false;
   for (const raw of String(label || '').split(' | ')) {
-    let p = fold(raw).replace(PRICE_RE, ' ');
-    if (NOT_RE) p = p.replace(new RegExp(NOT_RE.source, 'gu'), ' · ');
+    const p = strike(LISTS.not, fold(raw).replace(PRICE_RE, ' '));
     const byWhole = !!c.goes && cls === 'pay';
-    if (!byWhole && ((r.any && r.any.test(p)) || (r.lead && r.lead.test(p)))) return true;
-    const core = p.replace(new RegExp(SHORTCUT_RE.source, 'giu'), ' ').replace(/[^\p{L}\p{M}'’]+/gu, ' ').trim();
+    if (!byWhole && holds(b, p)) return true;
+    const core = p.replace(SHORTCUT_ALL, ' ').replace(/[^\p{L}\p{M}']+/gu, ' ').trim();
     if (!core) continue;
-    if (byWhole ? r.full.test(core) : (!c.goes && r.whole && r.whole.test(core))) return true;
+    if (byWhole ? only(b.full, b.span, core) : (!c.goes && only(b.whole, b.span, core))) return true;
   }
   return false;
 }

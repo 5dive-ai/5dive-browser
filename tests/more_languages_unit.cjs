@@ -1,10 +1,12 @@
 // DIVE-11411: the owner's kinds on pages in more languages. Pure node.
 //   L  per list and kind, a button that is one and a look-alike that is not
 //   E  the English arms, unchanged; K a step's own "kind"; S the send shortcut;
-//   U  a label nothing can read, on the submit button of a written message
+//   U  a label nothing can read, on the submit button of a written message; T the load time
 // argv[2] is a pre-fix aria.cjs (optional): the control that every L arm was missed before.
 'use strict';
 const path = require('path');
+const { spawnSync } = require('child_process');
+const { performance } = require('perf_hooks');
 const A = require(path.join(__dirname, '..', 'browser', 'lib', 'aria.cjs'));
 const P = require(path.join(__dirname, '..', 'browser', 'lib', 'point.cjs'));
 const { WORDS } = require(path.join(__dirname, '..', 'browser', 'lib', 'risk-words.cjs'));
@@ -60,6 +62,8 @@ t('L5 a pay word on a link: the whole label pays, a menu line does not', ['pay',
 t('L6 the way to the pay page: a link goes, the button that ends the order pays', [null, 'pay'], [cls('Finalizar compra', { kind: 'link' }), cls('Finalizar compra')]);
 t('L7 a ref name and its text are two labels', 'send', cls('Nachricht | Senden'));
 
+t('L8 an icon right before the word does not hide it', ['delete', 'send'], ['\u{1f5d1}\ufe0fLöschen', '\u2709\ufe0fSenden'].map((l) => cls(l)));
+
 const EN = ['Post', 'Send', 'Reply', 'Buy now', 'Delete', 'Sign now', 'Submit', 'Secure Checkout', 'Japan Post (EMS)', 'Resend code', 'Next', 'Save', 'Sent', 'Payments', 'Sign in', 'Del', 'Add to cart'];
 t('E1 English reads as it did', ['publish', 'send', 'publish', 'pay', 'delete', 'sign', 'publish', null, null, null, null, null, null, null, null], EN.slice(0, 15).map((l) => cls(l)));
 
@@ -98,6 +102,13 @@ const click = (selector, kind) => ({ op: 'click', selector, ...(kind ? { kind } 
   t('S3 the send shortcut pressed, under each of its names', Array(6).fill('send'), await Promise.all(['Control+Enter', 'Meta+Enter', 'ControlOrMeta+Enter', 'ControlLeft+Enter', 'Control+NumpadEnter', 'NumpadEnter'].map((k) => risk(press(k)))));
   t('S4 Shift+Enter and Tab are not', [null, null], await Promise.all(['Shift+Enter', 'Tab'].map((k) => risk(press(k)))));
   t('M1 the amount is the total line, not the first price or the subtotal', '9,00 €', (await A.stepRisk(page, click('#go', 'pay'), '#go')).payload.amount);
+  // Every browser command loads this file, so a slow load is a slow browser. Best of 5 fresh
+  // processes each, first labels read included; the lists as big patterns cost over a second.
+  const best = (code) => Math.min(...Array.from({ length: 5 }, () => { const at = performance.now();
+    const r = spawnSync(process.execPath, ['-e', code]); if (r.status !== 0) throw new Error(String(r.stderr)); return performance.now() - at; }));
+  const aria = JSON.stringify(path.join(__dirname, '..', 'browser', 'lib', 'aria.cjs'));
+  const extra = Math.round(best(`const A = require(${aria}); A.classifyLabel('Weiter', {}); A.classifyLabel('Weiter', { kind: 'link' })`) - best('0'));
+  t(`T1 loading the classifier and reading the first labels costs under 250 ms more than an empty node (${extra} ms)`, true, extra < 250);
   if (process.argv[2]) {
     const B = require(process.argv[2]);
     const seen = Object.entries(F).filter(([, rows]) => rows.some((r, i) => KINDS[i] !== 'delete' && B.classifyLabel(r[0], {}))).map(([l]) => l);
