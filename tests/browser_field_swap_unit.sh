@@ -88,6 +88,7 @@ done
 # MUTANT: drop the twin gate so every field miss waits (iteration 1 as delivered).
 # S7 must go red on it, or the arm does not grade the gate.
 mkdir -p "$TMP/mut"; cp "$ARIA" "$TMP/mut/aria.cjs"
+cp "${ARIA%/*}/risk-words.cjs" "$TMP/mut/"   # aria.cjs requires it from its own directory
 perl -pi -e 's/if \(twin && FIELD_ROLES\.includes\(role\)/if (FIELD_ROLES.includes(role)/' "$TMP/mut/aria.cjs"
 t  'S7 (anchor) the mutation landed' 1 "$(grep -c "if (FIELD_ROLES.includes(role) && step.op !== 'wait_for')" "$TMP/mut/aria.cjs")"
 R=$(ARIA="$TMP/mut/aria.cjs" run click 'ref=textbox/Add a comment' 5000 - 'textbox/Add a comment')
