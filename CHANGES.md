@@ -8,6 +8,18 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the owner is asked on pages in more languages too (DIVE-11411), 1.119.0
+- Pay, publish, send and delete buttons were known by their English words only, so on a page in
+  another language a message was sent right after a page read with nobody asked. The buttons are now
+  read in more languages (`browser/lib/risk-words.cjs` is the list; a language not in it is not covered).
+- A button whose label names the send shortcut (Ctrl/Cmd+Enter) is a send in any language, and so is
+  that shortcut pressed under its other names (the keypad's Enter, left and right Ctrl).
+- `"kind":"pay|publish|send|delete"` on a step now counts on every site, not only in input mode. It can
+  only raise: a step is never less than what its label says. Any other `kind` is refused.
+- Where the page's language is not in the list, the button that submits a written message asks as a send.
+- The amount on a pay ask is read off the total line in more languages.
+- Harness: `browser_more_languages_unit.sh`, with the old classifier as the control.
+
 ### Fixed: Booking.com for hotel owners, and a sign-in nobody made (DIVE-11309), 1.118.6
 - Asked to connect Booking.com for guest messages, an agent opened the traveller home page. Booking.com has
   two logins, so `connect-request booking.com` now sends nothing and names both: `admin.booking.com` opens

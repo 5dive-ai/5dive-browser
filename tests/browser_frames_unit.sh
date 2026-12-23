@@ -213,6 +213,7 @@ t  'F17 a page with no frame API walks as before (older shims)' 'button/Go|link/
 
 # ---- the mutants: each part of the change, removed, turns its arm red ---------
 MUT="$TMP/mut"; mkdir -p "$MUT"
+cp "${ARIA%/*}/risk-words.cjs" "$MUT/"   # aria.cjs requires it from its own directory
 mutate() {  # name, perl substitution -> a copy of aria.cjs; the anchor arm says it landed
   perl -0pe "$2" "$ARIA" > "$MUT/$1.cjs"
   t "X-$1 (anchor) the mutant really differs" 'yes' "$(cmp -s "$ARIA" "$MUT/$1.cjs" && echo no || echo yes)"

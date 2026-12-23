@@ -241,6 +241,7 @@ t  'M19 --wait-for=<css> finds a field drawn in a shadow root; an absent one sta
 
 # ---- the mutants: each part of the change, removed, turns its arm red ---------
 MUT="$TMP/mut"; mkdir -p "$MUT"
+cp "${ARIA%/*}/risk-words.cjs" "$MUT/"   # aria.cjs requires it from its own directory
 sed 's/      if (els\[j\].shadowRoot) elements(els\[j\].shadowRoot, into);//' "$ARIA" > "$MUT/noshadow.cjs"
 t  'X1 (anchor) the no-shadow mutant really differs' 'yes' "$(cmp -s "$ARIA" "$MUT/noshadow.cjs" && echo no || echo yes)"
 tn 'X1b without the shadow walk the banner button is gone' 'button/Deny' \

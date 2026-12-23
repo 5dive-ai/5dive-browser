@@ -6206,7 +6206,7 @@ t  'T32e MUTANT (guard removed): the order is placed without asking' '0 1' \
    "$RC $(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
 # the warm session enforces the same rule, from the same shared function
 t  'T32e the session daemon checks the same guard' yes \
-   "$(grep -q 'aria.stepRisk(page, s, sel)' "$ROOT/browser/bin/session-daemon" && echo yes || echo no)"
+   "$(grep -q 'aria.stepRisk(page, s, sel, ' "$ROOT/browser/bin/session-daemon" && echo yes || echo no)"
 
 # --- T32f act's own refusals ---------------------------------------------------
 # DIVE-7237 (GAP-11): upload IS an act step now, on input mode's terms: an absolute
@@ -8683,6 +8683,7 @@ t  'T43b ...an address still in the field'"'"'s input is kept' '["user@example.c
 t  'T43c no [email] node: the textarea'"'"'s value and the field'"'"'s text are read' '["ann@example.test","bob@example.test"]' "$(jq -c '.[2]' <<<"$OUT43" 2>&1)"
 
 # --- T43d MUTANT: the field's text read beside the chip ---------------------------------------
+cp "$ROOT/browser/lib/risk-words.cjs" "$T43/"   # aria.cjs requires it from its own directory
 sed "s/ || (chips ? '' : text(n));\$/ || text(n);  \/\/ MUTANT (field text)/" "$ROOT/browser/lib/aria.cjs" > "$T43/aria-mut.cjs"
 t  'T43d (anchor) the mutation landed in _payloadIn' 1 "$(grep -c 'MUTANT (field text)' "$T43/aria-mut.cjs")"
 t  'T43d MUTANT (field text): the glued address is back, and the chip'"'"'s copy beside it — T43a is red' \
@@ -8960,6 +8961,7 @@ t  'T46b ...and Send is a send, as before' 'send' "$(c46 form-send)"
 t  'T46b (control) Ctrl+Enter is still a send anywhere' 'send' "$(c46 ctrl-search)"
 
 # --- T46c MUTANT: the formless-composer branch removed ----------------------------------------
+cp "$ROOT/browser/lib/risk-words.cjs" "$T46/"   # aria.cjs requires it from its own directory
 sed 's|    else if (/^Enter$/i.test(key)) {|    else if (false) {  // MUTANT (formless Enter)|' "$ROOT/browser/lib/aria.cjs" > "$T46/aria-mut.cjs"
 t  'T46c (anchor) the mutation landed in stepRisk' 1 "$(grep -c 'MUTANT (formless Enter)' "$T46/aria-mut.cjs")"
 OUT46M="$(ARIA="$T46/aria-mut.cjs" node "$T46/risk.js" 2>&1)"

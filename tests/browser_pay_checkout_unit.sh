@@ -119,6 +119,8 @@ t 'F5 a button "Complete your order" still stops as pay' pay "$f7"
 t 'F6 a checkbox is not a text field: "Subscribe to news" still stops' pay "$f8"
 t 'F7 Enter in a field still reads its form'"'"'s submit button ("Place order")' pay "$f9"
 
+# Every mutant below is a copy of aria.cjs in $TMP, which requires this from its own directory.
+cp "${ARIA%/*}/risk-words.cjs" "$TMP/"
 # F8 MUTANT: delete the text-entry check (and put value back in the label) — F1 must stop again.
 sed -e 's/if (entry) return null;/if (false) return null;/' -e "s/if (TEXT_ENTRY_ROLES.test(role)) return null;//" \
     -e 's/btnValue(n) ? n.value : '"''"'/n.value/' "$ARIA" > "$TMP/aria-mutant.cjs"
