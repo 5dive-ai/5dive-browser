@@ -6206,7 +6206,7 @@ t  'T32e MUTANT (guard removed): the order is placed without asking' '0 1' \
    "$RC $(jq -rs '[.[]|select(.call=="click")]|length' "$PWREC")"
 # the warm session enforces the same rule, from the same shared function
 t  'T32e the session daemon checks the same guard' yes \
-   "$(grep -q 'aria.stepRisk(page, s, sel)' "$ROOT/browser/bin/session-daemon" && echo yes || echo no)"
+   "$(grep -q 'aria.stepRisk(page, s, sel, ' "$ROOT/browser/bin/session-daemon" && echo yes || echo no)"
 
 # --- T32f act's own refusals ---------------------------------------------------
 # DIVE-7237 (GAP-11): upload IS an act step now, on input mode's terms: an absolute
