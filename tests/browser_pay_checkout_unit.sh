@@ -223,7 +223,7 @@ sed -e "s/norm(refName).startsWith(norm(live) + ' ')) ? '' : refName;/false) ? '
 t 'C9 (precondition) the ref mutant differs from the shipped lib' yes "$(cmp -s "$ARIA" "$TMP/aria-mutant-ref.cjs" && echo no || echo yes)"
 t 'C9 MUTANT: without the ref-name cut the builder card stops as pay by ref' pay "$(node "$TMP/card.js" "$TMP/aria-mutant-ref.cjs" | cut -d' ' -f2)"
 # MUTANT: an aria-label replaces the visible text again — the "Buy now" button goes through.
-sed -e 's/return cut(\[name, line, /return cut([name || line, /' "$ARIA" > "$TMP/aria-mutant-name.cjs"
+sed -e 's/const says = \[name, line, /const says = [name || line, /' "$ARIA" > "$TMP/aria-mutant-name.cjs"
 t 'C11 (precondition) the name mutant differs from the shipped lib' yes "$(cmp -s "$ARIA" "$TMP/aria-mutant-name.cjs" && echo no || echo yes)"
 t 'C11 MUTANT: with the name hiding the text, "Buy now" under aria-label "Product image" is not stopped' null "$(node "$TMP/card.js" "$TMP/aria-mutant-name.cjs" | cut -d' ' -f8)"
 

@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the owner's stop reads the same element the click uses (DIVE-11480), 1.119.1
+- Before a click or a key press that pays, posts, sends or deletes, the element is taken from the page
+  once: the owner's check reads that one, right before the step acts, and the step acts on that one.
+- If the page replaces the element in between, the new one is read before anything is clicked.
+- An element the page will not let us read is not clicked: the step fails and says to take a new snapshot
+  and use its ref.
+- A click is also read where it lands: the button around an icon, or the control inside a box or a frame.
+- The ask for a send shows the text typed in the message box the owner can see, never a hidden field.
+
 ### Fixed: the owner is asked on pages in more languages too (DIVE-11411), 1.119.0
 - Pay, publish, send and delete buttons were known by their English words only, so on a page in
   another language a message was sent right after a page read with nobody asked. The buttons are now

@@ -66,7 +66,7 @@ run "${E[@]}" "$BROWSER" act "$URL" --steps='[{"op":"click","selector":"#go","ki
 t  'A4 ...a kind that is none of the four is refused, nothing ran' '64 0' "$RC $(clicks)"
 tc 'A4 ...and says which there are' 'one of pay, publish, send, delete' "$ERR"
 cp "$MUT/browser/lib/aria-base.cjs" "$MUT/browser/lib/aria.cjs"
-printf '\nmodule.exports.STEP_KINDS = []; module.exports.raiseTo = () => null;\n' >> "$MUT/browser/lib/aria.cjs"
+printf '\nmodule.exports.STEP_KINDS = []; module.exports.raiseTo = () => null; module.exports.ownerGate = () => null; module.exports.pressStep = (p, s, x, t) => p.press(x, s.key, { timeout: t });\n' >> "$MUT/browser/lib/aria.cjs"
 flow m1 "$SEND" read; run "${E[@]}" "$MUT/browser/bin/browser" act "$URL" --steps="$GO"
 t  'M1 MUTANT: the old classifier clicks it, with nobody asked' '1 0' "$(clicks) $(find "$A" -name '*.json' | wc -l)"
 

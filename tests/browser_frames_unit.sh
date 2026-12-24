@@ -224,7 +224,7 @@ tn 'X1 without the frame walk the slider is gone' 'slider/Annual contribution' \
 mutate nomark 's/  if \(mark && splitRef\(mark\).frames.length\) return markInFrame\(page, mark, interactiveOnly\);\n//'
 tn 'X2 without the frame resolve a frame ref does not enter the frame' 'enter-frame' \
    "$(ARIA="$MUT/nomark.cjs" node "$TMP/frames.js" | jq -r '.frameSel')"
-mutate norisk 's/  try \{ \(\{ at, sel: inSel \} = await frameFor\(page, sel\)\); \} catch \(e\) \{ at = page; inSel = sel; \}\n//'
+mutate norisk 's/  else \{ try \{ const f = await frameFor\(page, sel\); at = f\.at; q = \{ sel: f\.sel \}; \} catch \(e\) \{ at = page; q = \{ sel \}; \} \}\n//'
 t  "X3 without frameFor the owner's check reads the page, not the frame" 'page' \
    "$(ARIA="$MUT/norisk.cjs" node "$TMP/frames.js" | jq -r '.labelAt')"
 mutate notext "s/    try \{ const t = await framesEval\(page, _textIn[^\n]*\n//"
