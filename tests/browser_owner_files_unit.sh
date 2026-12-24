@@ -41,7 +41,7 @@ MINE='{"pay":"always","publish":"always","send":"always","delete":"always","sign
 echo "$MINE" | tee "$TMP/mine/.approval-policy.json" >"$TMP/mine/browser-profiles/.approval-policy.json"
 echo '{"mine.test":["robot"]}' | tee "$TMP/mine/.sign-in-gates.json" >"$TMP/mine/browser-profiles/.sign-in-gates.json"
 ID="$(id -un)-0123456789ab"
-jq -n --arg id "$ID" --arg s "$(id -un)" '{id:$id, seat:$s, site:"shop.test", class:"pay", step:1, steps:[{}], label:"Pay", payload:null, page:"", hash:"x"}' >"$TMP/asks/$ID.json"
+jq -n --arg id "$ID" --arg s "$(id -un)" '{id:$id, seat:$s, asked_at:(now | floor), site:"shop.test", class:"pay", step:1, steps:[{}], label:"Pay", payload:null, page:"", hash:"x"}' >"$TMP/asks/$ID.json"
 
 U="FIVEDIVE_BROWSER_GRANT_UID=$ME"
 P="FIVEDIVE_BROWSER_APPROVAL_POLICY=$TMP/mine/.approval-policy.json"
