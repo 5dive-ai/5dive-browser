@@ -8,6 +8,15 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: the owner's answer in the app reaches the agent, and the list shows only what waits (DIVE-11554), 1.120.0
+- Approve or Decline in the 5dive app now tells the asking agent at once, as a tap on Telegram does. One
+  message per answer, however often the button is pressed.
+- `approvals`, and so the app's "Waiting for you", lists only asks that still wait: not one already
+  approved, and not one older than 30 minutes.
+- An ask that stopped only because the agent had just read a page carries that reason (`because`), so the
+  owner can be told why and which setting ends it. An ask the owner's own setting makes carries none.
+- Harness: `browser_asks_waiting_unit.sh`, with three mutants.
+
 ### Fixed: the owner's stop reads the same element the click uses (DIVE-11480), 1.119.1
 - Before a click or a key press that pays, posts, sends or deletes, the element is taken from the page
   once: the owner's check reads that one, right before the step acts, and the step acts on that one.

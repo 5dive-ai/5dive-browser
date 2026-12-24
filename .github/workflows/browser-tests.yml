@@ -219,6 +219,8 @@ jobs:
       # DIVE-10009: one ask per thing, what the agent typed, a page read is not a post.
       - name: owner-ask dedupe harness
         run: bash tests/browser_owner_ask_dedupe_unit.sh
+      - name: asks waiting, answered and explained harness
+        run: bash tests/browser_asks_waiting_unit.sh
       # DIVE-4997: reflex drafts a login check, the owner approves it, drift.
       # A fake reflex CLI whose candidates really match the fixtures.
       - name: reflex propose harness
