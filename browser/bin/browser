@@ -9705,7 +9705,8 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
       jq -n --arg id "$_ASK_ID" --arg seat "$(_seat)" --arg site "$site" --arg h "$hash" --argjson s "$steps" \
            --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
            --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
-           --argjson bc "$(_ask_because "$_ASK_CLS")" --arg op "${_ASK_OPENED:-}" \
+           --argjson bc "$(_ask_because "$_ASK_CLS")" \
+           --arg op "${_ASK_OPENED:-}" \
            '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
             + (if $args == null then {} else {args:$args} end)
             + (if $ty == null then {} else {typed:$ty} end)
