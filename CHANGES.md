@@ -14,7 +14,8 @@ that file stays where it is.
 - The yes still covers only what was asked: another value, step or page is refused.
 - The approved run starts where the asked one started: a page the act opened itself is opened fresh, so
   nothing is typed twice; a page that was already open is not reloaded.
-- An approved upload of a saved document with `act <url>` now sends the document, not an empty file.
+- Uploading a document or signature saved in the Vault works: every such upload was refused before it
+  started ("missing 'path'"), and an approved `act <url>` would have sent an empty file.
 - Harness: `browser_plugin_unit.sh` T50j-T50q (one mutant), `browser_saved_fill_unit.sh` V10.
 
 ### Fixed: the owner's answer in the app reaches the agent, and the list shows only what waits (DIVE-11554), 1.120.0

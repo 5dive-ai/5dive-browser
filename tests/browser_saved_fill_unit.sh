@@ -363,6 +363,9 @@ run "$BROWSER" approve "$V10ID"
 vact "https://pay.three.test/upload" "$DOCSTEP" "$TMP/v10b" --approved="$V10ID"
 arm 'V10b the same act with the yes: the document is read from the Vault and the act runs' "0 yes" \
   "$RC $(has 'deed.doc' "$(cat "$FAKE5_LOG")")"
+[[ "$RC" == 0 ]] || gha 'V10b act output' "$OUT $ERR"
+arm 'V10c ...and the site is handed that file, its own bytes and not the empty stand-in' 'deed.pdf application/pdf ABC' \
+  "$(jq -r 'select(.call == "setInputFiles") | "\(.path.name) \(.path.mimeType) \(.path.buffer.data | implode)"' "$PWREC" 2>/dev/null | tail -1)"
 rm -f "$VCON/saved.hosts"
 export PWHTML="$S_PWHTML" PWTEXT="$S_PWTEXT"
 
