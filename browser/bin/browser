@@ -9621,6 +9621,13 @@ _act_hash() {  # _act_hash <site> <steps-json> — what an approval is bound to
   printf '%s\n%s\n' "$1" "$(jq -cS . <<<"$2")" | sha256sum | cut -d' ' -f1
 }
 
+# THE STEPS AS THEY WERE ASKED (DIVE-11742): the act's URL is its first step, whatever
+# page the browser is on by now. The ask, the approved re-run and root's half all hash
+# this one form, so a page left open between the ask and the yes changes nothing.
+_act_asked() {  # <url|""> <steps-json>
+  if [[ -n "$1" ]]; then jq -c --arg u "$1" '[{op:"goto", url:$u}] + .' <<<"$2"; else printf '%s\n' "$2"; fi
+}
+
 _act_grant_ok() {  # _act_grant_ok <id> <hash> -> 0 if a live grant for exactly these steps exists
   local id="$1" want="$2" d g
   d="$(_approval_dir)" || return 1
@@ -9641,6 +9648,13 @@ _act_grant_bind() {  # <id>
   local d b; d="$(_approval_dir)" || { echo null; return 0; }
   b=$(jq -c 'if (.bind | type) == "object" and (.bind.step | type) == "number" then .bind else null end' "$d/$1.granted" 2>/dev/null)
   printf '%s\n' "${b:-null}"
+}
+
+# How the page of the approved act was opened when it was asked (DIVE-11742): "loaded"
+# (the act opened its URL fresh), "kept" (it carried on on a page already open), or "".
+_act_grant_opened() {  # <id>
+  local d; d="$(_approval_dir)" || return 0
+  jq -r '.opened // "" | select(. == "loaded" or . == "kept")' "$d/$1.granted" 2>/dev/null || true
 }
 
 # THE ASK — written down where `approve` finds it, and said to the agent. Shared
@@ -9692,10 +9706,12 @@ _owner_ask() {  # <site> <hash> <steps-json> <stderr-file> <page> <screenshot> <
            --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$page" --arg shot "$shot" \
            --argjson at "$(date +%s)" --argjson args "$args" --argjson pl "$_ASK_PAYLOAD" --argjson ty "$_ASK_TYPED" \
            --argjson bc "$(_ask_because "$_ASK_CLS")" \
+           --arg op "${_ASK_OPENED:-}" \
            '{id:$id, seat:$seat, site:$site, hash:$h, steps:$s, class:$cls, label:$label, step:$step, page:$page, screenshot:$shot, asked_at:$at, payload:$pl}
             + (if $args == null then {} else {args:$args} end)
             + (if $ty == null then {} else {typed:$ty} end)
-            + (if $bc == null then {} else {because:$bc} end)' \
+            + (if $bc == null then {} else {because:$bc} end)
+            + (if $op == "" then {} else {opened:$op} end)' \
            > "$ad/$_ASK_ID.json" || _ASK_ID=""
     fi
   fi
@@ -10196,7 +10212,7 @@ _act_saved_escalate() {  # <act argv...>
     # to, checked HERE (a seat can pass any --approved to its own sudo).
     local docs_ok=0
     if [[ -n "${approved:-}" ]] && jq -e 'any(.[]; (.saved // "") | endswith(".doc"))' <<<"$steps" >/dev/null 2>&1 \
-       && _act_grant_ok "$approved" "$(_act_hash "$site" "$steps")"; then
+       && _act_grant_ok "$approved" "$(_act_hash "$site" "$(_act_asked "$url" "$steps")")"; then
       docs_ok=1
     fi
     json="$(_act_saved_values "$steps" "$start" "$seat" "$docs_ok")" || exit $?
@@ -10404,7 +10420,7 @@ cmd_act() {
   fi
   local orig_steps="$steps"
   if [[ -n "$url" ]]; then
-    steps=$(jq -c --arg u "$url" '[{op:"goto", url:$u}] + .' <<<"$steps")
+    steps="$(_act_asked "$url" "$steps")"
     _ACT_STAY=1
   fi
   # Every page a goto opens must be one this profile may render — the same scoping
@@ -10418,15 +10434,32 @@ cmd_act() {
   done < <(jq -r '.[] | select(.op=="goto") | .url // ""' <<<"$steps")
 
   local hash; hash="$(_act_hash "$site" "$steps")"
-  local is_approved=false
+  local is_approved=false asked_open=""
   if [[ -n "$approved" ]]; then
     local grc=0; _act_grant_ok "$approved" "$hash" || grc=$?
     case "$grc" in
-      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")" ;;
+      0) is_approved=true; _ACT_BIND="$(_act_grant_bind "$approved")"; asked_open="$(_act_grant_opened "$approved")" ;;
       2) die "$E_NEEDS_OWNER" "approval $approved was given for different steps. An owner's yes covers exactly what they were shown; ask again for these." ;;
       3) die "$E_NEEDS_OWNER" "approval $approved has expired (a yes lasts $((APPROVAL_TTL/60)) minutes). Ask again." ;;
       *) die "$E_NEEDS_OWNER" "approval $approved has not been given. The owner approves it with: sudo 5dive browser approve $approved" ;;
     esac
+  fi
+
+  # AN APPROVED RUN STARTS WHERE THE ASKED ONE STARTED (DIVE-11742). The stopped act left
+  # its page open with its first steps already done. If that act opened the page fresh,
+  # the approved run opens it fresh too: carried on instead, a `type` step would type its
+  # text a second time and send what the owner never saw. If the act carried on on a page
+  # already open, a reload would lose what that page held, so it is not reloaded.
+  local run_steps="$steps"
+  if [[ "$asked_open" == loaded ]]; then
+    _ACT_STAY=0
+  elif [[ -n "$url" && -z "$record" ]]; then
+    # A sign-in page named with its long query cut is the page it is on (DIVE-6247): the
+    # executor is given the page's own address, so it stays. The hash above keeps the asked one.
+    local here; here="$(_crumb_url "$site")" || here=""
+    if [[ -n "$here" && "$here" != "$url" && "${here%%[?#]*}" == "${url%%[?#]*}" && "$(_flow_site "$url")" == "$site" ]]; then
+      run_steps=$(jq -c --arg u "$here" '.[0].url = $u' <<<"$steps")
+    fi
   fi
 
   # OPEN THE PAGE THROUGH THE ONE GUARDED ROAD. With a URL that is _page_open —
@@ -10436,9 +10469,11 @@ cmd_act() {
   # DIVE-10660: an act that types the Vault's login may run on its logged-out site.
   [[ -n "$saved_json" ]] && _SIGNIN_ASK="act $orig_steps"
   _open_site "$site"
+  local was_live=0
   if [[ -n "$url" ]]; then
     _lease_take "$site" "$_SITE_DIR" "act" "$wait"
     trap '_lease_and_serve_release' EXIT
+    _daemon_live "$_SITE_DIR" && was_live=1
     _act_keep_page "$site" "$url"
     _page_open "$site" "$url"
   else
@@ -10475,8 +10510,8 @@ cmd_act() {
                | (.document = (.saved | rtrimstr(".doc"))) | del(.sign) | del(.saved)
              elif has("saved") and .op == "upload" then
                (.file = {name: "signature.png", mimeType: "image/png", b64: $v[0][.saved].value}) | (.sign = true) | del(.saved)
-             elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$steps"
-    else printf '%s' "$steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
+             elif has("saved") then (.value = $v[0][.saved].value) | (.host = ($v[0][.saved].host // "")) | del(.saved) else . end)' <<<"$run_steps"
+    else printf '%s' "$run_steps"; fi > "$steps_file" ) || die "$E_UNAVAILABLE" "cannot stage the act's steps"
   _act_upload_stage "$steps_file" "$stage" || die "$E_UNAVAILABLE" "cannot stage the act's upload"
   # The kinds the owner lets through without asking, read once, before a step.
   allow_kinds="$(_policy_allowed)"
@@ -10589,6 +10624,8 @@ cmd_act() {
   title=$(jq -r '.title // ""' "$stage/after.json" 2>/dev/null)
 
   if (( drc == E_NEEDS_OWNER )); then
+    _ASK_OPENED=kept   # DIVE-11742: with no URL the page was always one already open
+    if [[ -n "$url" ]] && ! { (( was_live )) && grep -q 'not reloaded, so the page keeps what it holds' "$errf"; }; then _ASK_OPENED=loaded; fi
     _owner_ask "$site" "$hash" "$steps" "$errf" "$final" "$out/page.png" null "act" "--approved" "$title"
     if (( json )); then
       jq -nc --arg id "$_ASK_ID" --arg cls "$_ASK_CLS" --arg label "$_ASK_LABEL" --arg step "$_ASK_STEP" --arg page "$final" --arg o "$out" \
@@ -12328,6 +12365,7 @@ cmd_approve() {
   if jq --arg id "$id" --argjson exp "$(( $(date +%s) + APPROVAL_TTL ))" \
        --arg by "${SUDO_USER:-$(id -un)}" \
        '{id:$id, hash:.hash, expires_at:$exp, approved_by:$by}
+        + (if (.opened // "") != "" then {opened:.opened} else {} end)
         + ((.payload // {}) as $p | if ($p | type) == "object" and (($p.amount // "") != "" or ($p.payee // "") != "")
             then {bind:({step:(.step | tonumber? // null), cls:.class, label:.label}
                         + (if ($p.amount // "") != "" then {amount:$p.amount} else {} end)
@@ -17091,9 +17129,19 @@ case "${1:-}" in
   act)
     # Not under --record: a routine replays from its start URL, so it keeps one.
     if [[ "${2:-}" =~ ^https?:// && " ${*:3} " != *" --record="* ]] && _r="$(_flow_site "$2")"; then
-      printf '%s: %s is the page the %s browser is already on, so the steps carry on there, not reloaded. Re-opening a sign-in link in another browser loses the sign-up; next time give act just %s and no URL.\n' \
-        "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" "$_r" >&2
-      _v="$1"; shift 2
+      if _shot_host_ok "$_r" "$(_url_host "$2")"; then
+        # DIVE-11742: a page of that profile's own site keeps its URL. The act still carries
+        # on there with no reload (_ACT_STAY), and an ask and its approved re-run read the
+        # same steps whether or not the page is open. Only another host's page drops the URL.
+        # No "give no URL" advice here: an approved re-run has to be the act as it was asked.
+        printf '%s: %s is the page the %s browser is already on, so this act runs in that browser.\n' \
+          "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" >&2
+        _v="$1"; shift
+      else
+        printf '%s: %s is the page the %s browser is already on, so the steps carry on there, not reloaded. Re-opening a sign-in link in another browser loses the sign-up; next time give act just %s and no URL.\n' \
+          "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" "$_r" >&2
+        _v="$1"; shift 2
+      fi
       set -- "$_v" "$_r" "$@"
     fi ;;
 esac

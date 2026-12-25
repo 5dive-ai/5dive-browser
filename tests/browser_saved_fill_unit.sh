@@ -201,7 +201,8 @@ CNUM='4242424242424242' CEXP='07/39' CCVC='814' CHOLD='Sam <&"Owner>'
 jq -nc --arg l "$VLOGIN" --arg p "$VPASS" --arg s "$VSEED" --arg v "$SECRET" \
   --arg n "$CNUM" --arg e "$CEXP" --arg c "$CCVC" --arg h "$CHOLD" \
   '{"github.login":$l, "github.password":$p, "github.2fa":$s, "linkedin-password":$v,
-    "visa.number":$n, "visa.exp":$e, "visa.cvc":$c, "visa.holder":$h}' > "$TMP/vault.json"
+    "visa.number":$n, "visa.exp":$e, "visa.cvc":$c, "visa.holder":$h,
+    "deed.doc":"data:application/pdf;base64,QUJD"}' > "$TMP/vault.json"
 cat > "$TMP/fake-5dive" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$FAKE5_LOG"
@@ -225,10 +226,10 @@ SEAM_RAIL_ONCE=1 FIVEDIVE_BROWSER_SAVED_ROOT_SEAM=1 exec "$BROWSER" "\$@"
 RAIL
 chmod +x "$TMP/seam-rail"
 export FAKE5_LOG="$TMP/fake5.log" FAKE5_CTL="$TMP/fake5" FAKE5_VAULT="$TMP/vault.json" FAKE5_USAGE="$TMP/fake5.usage"
-vact() {  # vact <url> <steps> <out>
+vact() {  # vact <url> <steps> <out> [act flags...]
   : > "$PWREC"; : > "$FAKE5_LOG"; : > "$TMP/jq-argv.log"
   run env FIVEDIVE_BROWSER_SAVED_SUDO="$TMP/seam-rail" FIVEDIVE_BROWSER_SAVED_CLI="${VCLI:-$TMP/fake-5dive}" \
-    FIVEDIVE_BROWSER_CONNECTORS_DIR="$VCON" FIVEDIVE_BROWSER_TOTP_MIN_LEFT_S=0 "$BROWSER" act "$1" --steps="$2" --out="$3"
+    FIVEDIVE_BROWSER_CONNECTORS_DIR="$VCON" FIVEDIVE_BROWSER_TOTP_MIN_LEFT_S=0 "$BROWSER" act "$1" --steps="$2" --out="$3" "${@:4}"
 }
 filled() { jq -r --arg s "$1" 'select(.call == "fill" and .sel == $s) | .val' "$PWREC" 2>/dev/null | head -1; }
 htmlesc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g'; }
@@ -350,6 +351,21 @@ rm -f "$CRUMB"
 vsite pay.three.test '[{"op":"fill","selector":"#cn","saved":"visa.number"}]'
 arm 'V9d no crumb, no URL, no goto: still refused before the Vault is read' "yes yes no" \
   "$([[ "$RC" != 0 ]] && echo yes || echo no) $(has 'names the page it starts on' "$ERR") $(has '_reveal' "$(cat "$FAKE5_LOG")")"
+
+# V10: DIVE-11742, root's half checks the yes against the same steps the ask was for. It
+# left the act's own URL out, so an approved `act <url>` upload got the empty stand-in.
+DOCSTEP='[{"op":"upload","selector":"input[type=file]","saved":"deed.doc"}]'
+vact "https://pay.three.test/upload" "$DOCSTEP" "$TMP/v10"
+V10ID="$(sed -n 's/.*browser approve \([^ ]*\) .*/\1/p' <<<"$ERR" | head -1)"
+arm 'V10a a saved document upload by URL stops for the owner, the Vault unread' "73 yes no" \
+  "$RC $([[ -n "$V10ID" ]] && echo yes || echo no) $(has '_reveal' "$(cat "$FAKE5_LOG")")"
+run "$BROWSER" approve "$V10ID"
+vact "https://pay.three.test/upload" "$DOCSTEP" "$TMP/v10b" --approved="$V10ID"
+arm 'V10b the same act with the yes: the document is read from the Vault and the act runs' "0 yes" \
+  "$RC $(has 'deed.doc' "$(cat "$FAKE5_LOG")")"
+[[ "$RC" == 0 ]] || gha 'V10b act output' "$OUT $ERR"
+arm 'V10c ...and the site is handed that file, its own bytes and not the empty stand-in' 'deed.pdf application/pdf ABC' \
+  "$(jq -r 'select(.call == "setInputFiles") | "\(.path.name) \(.path.mimeType) \(.path.buffer.data | implode)"' "$PWREC" 2>/dev/null | tail -1)"
 rm -f "$VCON/saved.hosts"
 export PWHTML="$S_PWHTML" PWTEXT="$S_PWTEXT"
 

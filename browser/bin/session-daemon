@@ -1665,6 +1665,8 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
       if (s.op === 'upload' && s.sign === true) out.sign = true;
       if (s.op === 'upload' && typeof s.document === 'string' && s.document) out.document = s.document;
       for (const field of spec) {
+        // DIVE-11742: a file from the owner's Vault comes as its bytes and has no path.
+        if (field === 'path' && out.file) continue;
         if (typeof s[field] !== 'string' || !s[field]) {
           const e = new Error(`step ${i + 1} (${s.op}) is missing '${field}'`); e.nothingRan = true; throw e;
         }

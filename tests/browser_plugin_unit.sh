@@ -9515,6 +9515,85 @@ pub50 env FIVEDIVE_BROWSER_PUBLIC_KEEP=0 "$BROWSER" act "$U50" --steps='[{"op":"
 t  'T50f FIVEDIVE_BROWSER_PUBLIC_KEEP=0: no served browser after the act' no "$(pub50live)"
 tn 'T50f ...and no claim that one started' 'started a served browser' "$ERR"
 pub50stop
+# --- T50j-T50q the owner's yes runs, page still open or not (DIVE-11742) ---
+# The act stopped at 73, the owner said yes, and the re-run the stop asked for was refused as
+# "different steps": the page it stopped on was open by then, so its URL (a goto step in the
+# hash) was dropped. The flow note is ON here, as on a real box (pub50 turns it off).
+#   T50j  a served browser on another page: ask, yes, the same act runs, once; the page is
+#         opened fresh as the asked act opened it; the bound step number still fits
+#   T50k  a second run on the same yes is refused
+#   T50l  the asked act carried on on the open page: a changed value, an extra step and
+#         another URL are refused, spend nothing, and the exact act then runs, not reloaded
+#   T50m  the same yes with no served browser left
+#   T50n  a sign-in page named with its query cut: carried on, asked, approved, run
+#   T50o  the opened/kept mark goes from the ask into the grant
+#   T50q  MUTANT: 1.120.0's bin/browser refuses T50j's re-run
+A50="$TMP/approvals50"; L50J="$TMP/dpw.label50"; Y50="$TMP/dpw.payload50"; O50="https://code50.test/pay"
+printf 'Pay now' > "$L50J"; printf '{"amount":"$10.00","payee":"code50.test"}' > "$Y50"
+PAY50='[{"op":"fill","selector":"#name","value":"arm D"},{"op":"click","selector":"#buy"}]'
+j50() { pub50 env FIVEDIVE_BROWSER_FLOW_TTL=900 FIVEDIVE_BROWSER_APPROVAL_DIR="$A50" FIVEDIVE_BROWSER_GRANT_UID="$(id -u)" \
+          FIVEDIVE_BROWSER_APPROVAL_POLICY="$TMP/no-policy50.json" FIVEDIVE_BROWSER_CLI="$TMP/no-5dive-cli50" \
+          DPWLABEL="$L50J" DPWPAYLOAD="$Y50" "$@"; }
+aid50() { sed -n 's/.*browser approve \([^ ]*\) .*/\1/p' <<<"$ERR" | head -1; }
+# since50 <line> <url> -> "<clicks on #buy> <gotos of url>" since that line of the record
+since50() { tail -n +$(( $1 + 1 )) "$DREC" | jq -rs --arg u "$2" \
+  '"\([.[]|select(.call=="click" and .sel=="#buy")]|length) \([.[]|select(.call=="goto" and .url==$u)]|length)"'; }
+ask50() {  # ask50 <bin> <url> — ask and approve; sets AID50, ARC50
+  j50 "$1" act "$2" --steps="$PAY50" --out="$TMP/t50ask"; ARC50=$RC; AID50="$(aid50)"
+  j50 "$1" approve "$AID50"; }
+
+j50 "$BROWSER" serve _public --url="https://elsewhere50.test/"
+t  'T50j (setup) a served public browser is on another page' '0 yes' "$RC $(pub50live)"
+ask50 "$BROWSER" "$O50"
+t  'T50j the act stops for the owner, who approves' '73 0' "$ARC50 $RC"
+t  'T50o the grant says the asked act opened its page fresh' loaded "$(jq -r .opened "$A50/$AID50.granted" 2>/dev/null)"
+t  'T50j ...bound to step 3, the goto counted' 3 "$(jq -r .bind.step "$A50/$AID50.granted" 2>/dev/null)"
+N50=$(wc -l < "$DREC")
+j50 "$BROWSER" act "$O50" --steps="$PAY50" --approved="$AID50" --out="$TMP/t50j"
+t  'T50j the exact act re-run with the yes, its page still open: runs, pays once, opened fresh' '0 1 1' "$RC $(since50 "$N50" "$O50")"
+N50=$(wc -l < "$DREC")
+j50 "$BROWSER" act "$O50" --steps="$PAY50" --approved="$AID50"
+t  'T50k the same yes a second time is refused, nothing clicked' '73 0 0' "$RC $(since50 "$N50" "$O50")"
+tc 'T50k ...as not given' 'has not been given' "$ERR"
+
+ask50 "$BROWSER" "$O50"
+t  'T50l the asked act carried on on the page already open' '73 kept' "$ARC50 $(jq -r .opened "$A50/$AID50.granted" 2>/dev/null)"
+N50=$(wc -l < "$DREC")
+no50() { j50 "$BROWSER" act "$1" --steps="$2" --approved="$AID50"
+  printf '%s %s' "$RC" "$(grep -q 'was given for different steps' <<<"$ERR" && echo different || echo other)"; }
+t  'T50l a changed value is refused' '73 different' "$(no50 "$O50" "${PAY50/arm D/arm E}")"
+t  'T50l an extra step is refused' '73 different' "$(no50 "$O50" "$(jq -c '. + [{op:"click",selector:"#more"}]' <<<"$PAY50")")"
+t  'T50l another URL is refused' '73 different' "$(no50 "https://code50.test/pay2" "$PAY50")"
+t  'T50l another site is refused' '73 different' "$(no50 "https://other50.test/pay" "$PAY50")"
+t  'T50l ...nothing was clicked by any of them' 0 "$(since50 "$N50" "$O50" | cut -d' ' -f1)"
+j50 "$BROWSER" act "$O50" --steps="$PAY50" --approved="$AID50" --out="$TMP/t50l"
+t  'T50l ...the yes is unspent: the exact act runs once, the open page not reloaded' '0 1 0' "$RC $(since50 "$N50" "$O50")"
+
+ask50 "$BROWSER" "$O50"
+pub50stop
+t  'T50m (setup) no served browser is left' no "$(pub50live)"
+N50=$(wc -l < "$DREC")
+j50 "$BROWSER" act "$O50" --steps="$PAY50" --approved="$AID50" --out="$TMP/t50m"
+t  'T50m the act asked on an open page runs on the yes with no served browser left' '0 1' "$RC $(since50 "$N50" "$O50" | cut -d' ' -f1)"
+
+j50 "$BROWSER" act "https://code50.test/login?flow=abc&step=2" --steps='[{"op":"fill","selector":"#name","value":"x"}]' --out="$TMP/t50n"
+N50=$(wc -l < "$DREC")
+ask50 "$BROWSER" "https://code50.test/login?flow=abc"
+j50 "$BROWSER" act "https://code50.test/login?flow=abc" --steps="$PAY50" --approved="$AID50" --out="$TMP/t50n2"
+t  'T50n a sign-in page named with its query cut: asked, approved and run on the open page' '73 0 1 0' \
+   "$ARC50 $RC $(since50 "$N50" "https://code50.test/login?flow=abc")"
+pub50stop
+
+MUT50Q="$TMP/t50-rerun-mutant"; rm -rf "$MUT50Q"; cp -r "$ROOT/browser" "$MUT50Q"
+git -C "$ROOT" show 303d8fa:browser/bin/browser > "$MUT50Q/bin/browser"
+t  'T50q (anchor) the copy runs 1.120.0'"'"'s bin/browser' 'yes 0' \
+   "$(grep -q '^_act_grant_ok' "$MUT50Q/bin/browser" && echo yes || echo no) $(grep -c '_act_asked' "$MUT50Q/bin/browser")"
+j50 "$MUT50Q/bin/browser" serve _public --url="https://elsewhere50.test/"
+ask50 "$MUT50Q/bin/browser" "$O50"
+j50 "$MUT50Q/bin/browser" act "$O50" --steps="$PAY50" --approved="$AID50"
+t  'T50q MUTANT (1.120.0): the approved re-run is refused as different steps' '73 73 yes' \
+   "$ARC50 $RC $(grep -q 'was given for different steps' <<<"$ERR" && echo yes || echo no)"
+pub50stop
 tc 'T50g CHANGES.md carries the DIVE-5817 entry' 'DIVE-5817' "$(cat "$ROOT/CHANGES.md")"
 if [[ -n "$GDEF50_SAVED" ]]; then printf '%s\n' "$GDEF50_SAVED" > "$GDEF50"; else rm -f "$GDEF50"; fi
 
