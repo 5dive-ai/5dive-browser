@@ -17132,6 +17132,9 @@ case "${1:-}" in
         # DIVE-11742: a page of that profile's own site keeps its URL. The act still carries
         # on there with no reload (_ACT_STAY), and an ask and its approved re-run read the
         # same steps whether or not the page is open. Only another host's page drops the URL.
+        # No "give no URL" advice here: an approved re-run has to be the act as it was asked.
+        printf '%s: %s is the page the %s browser is already on, so this act runs in that browser.\n' \
+          "$PROG" "${2:0:120}$( (( ${#2} > 120 )) && printf '…')" "$_r" >&2
         _v="$1"; shift
       else
         printf '%s: %s is the page the %s browser is already on, so the steps carry on there, not reloaded. Re-opening a sign-in link in another browser loses the sign-up; next time give act just %s and no URL.\n' \
