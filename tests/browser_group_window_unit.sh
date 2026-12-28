@@ -21,6 +21,10 @@
 #      browser to input mode and gets the screen; the other site's verb switches
 #      it back. With a proxy that has a login, the Amazon verb is refused by
 #      name and the group's browser is left as it was.
+#   W  DIVE-11998 (box report 5057): `config drive=` reaches a seat on a shared login,
+#      which reads only the owner's marker. W1 box-wide, W2 back, W3 one site alone,
+#      W4 a site's setting over its adapter, W5 refusals, W6 a proxy with a login,
+#      W0 control: the tree before it refuses the same step (64) and never switches
 #   N  negative control: the pre-fix tree refuses G1's verb with the INPUT-mode
 #      message (skipped where the base commit is not in the checkout)
 # Run unprivileged: every seam is honoured only without root.
@@ -168,6 +172,62 @@ o=$("$BROWSER" shot amazon.co.jp https://www.amazon.co.jp/dp/B00D81RNDK --out="$
 arm 'P3 proxy WITH a login: the Amazon verb is refused (69), naming the login, browser left as it was' "69 yes cdp" \
   "$rc $(yn grep -q 'proxy with a login' <<<"$o") $(served)"
 rm -f "$PX"
+"$BROWSER" serve reddit.com --stop >/dev/null 2>&1
+
+# ---- W: the setting reaches a brokered seat (DIVE-11998) ---------------------
+IDBIN="$TMP/idbin"; mkdir -p "$IDBIN"   # as_root reads `id -u`; everything else stays this user
+printf '#!/usr/bin/env bash\n[[ "$*" == -u ]] && { echo 0; exit 0; }\nexec /usr/bin/id "$@"\n' > "$IDBIN/id"; chmod +x "$IDBIN/id"
+cfg() { PATH="$IDBIN:$PATH" FIVEDIVE_BROWSER_BOX_SEAT="$SEAT" "$BROWSER" config "$@"; }
+sed 's/reddit\.com/news.example.com/g' "$ROOT/browser/adapters/reddit.com.json" > "$TMP/ad/news.example.com.json"
+ln -s .group-main "$TMP/pr/$SEAT/news.example.com"
+"$BROWSER" serve news.example.com >/dev/null 2>&1; "$BROWSER" serve reddit.com --restart >/dev/null 2>&1
+WAIT='[{"op":"wait","ms":10}]'
+WBASE=066fc78
+if git -C "$ROOT" cat-file -e "$WBASE:browser/bin/browser" 2>/dev/null; then
+  mkdir -p "$TMP/old2"; git -C "$ROOT" archive "$WBASE" browser | tar -x -C "$TMP/old2"; OB="$TMP/old2/browser/bin/browser"
+  PATH="$IDBIN:$PATH" FIVEDIVE_BROWSER_BOX_SEAT="$SEAT" "$OB" config drive=input >/dev/null 2>&1; rc0=$?
+  o=$(FIVEDIVE_BROWSER_SEAT=agent-borrower FIVEDIVE_BROWSER_BOX_SEAT="$SEAT" FIVEDIVE_BROWSER_WAKE_PRIV="$OB" "$OB" act reddit.com --steps="$WAIT" 2>&1); rc=$?
+  arm 'W0 control: before the fix the setting is written and the step is still refused (64), browser unmoved' "0 64 cdp" "$rc0 $rc $(served)"
+  rm -f "$TMP/drive-default"
+else
+  echo "SKIP: W0 — base $WBASE is not in this checkout"
+fi
+o=$(brk act reddit.com --steps="$WAIT" 2>&1); rc=$?
+arm 'W0b with nothing set the step is refused (64) and the refusal names the way to switch this site' "64 yes" \
+  "$rc $(yn grep -q 'config drive=input --site=reddit.com' <<<"$o")"
+o=$(cfg drive=input 2>&1); rc=$?
+arm 'W1 (anchor) the box default is set, and every agent was told' "0 input no" "$rc $(tail -1 "$TMP/drive-default") $(yn grep -q NOTE <<<"$o")"
+o=$(brk act reddit.com --steps="$WAIT" 2>&1); rc=$?
+arm 'W1 after config drive=input a brokered act switches the browser and its step reaches the screen' "0 input input" "$rc $(served) $(lastvia input)"
+[[ "$rc" == 0 ]] || printf 'W1 output: %s\n' "$o"
+arm 'W1 ...and the marker carries no leftover choice' 0 "$(grep -c '^want=' "$TMP/rv/$SEAT/reddit.com.offered")"
+cfg drive=auto >/dev/null 2>&1
+o=$(brk tree reddit.com https://www.reddit.com/ 2>&1)
+arm 'W2 config drive=auto brings the next page verb back to the automated browser' "cdp cdp" "$(served) $(lastvia tree)"
+o=$(cfg drive=input --site=reddit.com 2>&1); rc=$?
+arm 'W3 one site is set alone; the box default is untouched' "0 no yes" \
+  "$rc $(yn test -e "$TMP/drive-default") $(yn grep -q 'reddit.com: drive=input' <<<"$(cfg)")"
+o=$(brk act reddit.com --steps="$WAIT" 2>&1); rc=$?
+arm 'W3 ...a brokered act on it gets input mode' "0 input" "$rc $(served)"
+o=$(brk tree news.example.com https://news.example.com/ 2>&1)
+arm 'W3 ...and another site of the same group still gets the automated browser' "cdp cdp" "$(served) $(lastvia tree)"
+o=$("$BROWSER" shot reddit.com --out="$TMP/w3.png" 2>&1); rc=$?
+arm 'W3 ...the owner seat follows the same setting' "0 input" "$rc $(served)"
+cfg drive=auto --site=reddit.com >/dev/null 2>&1
+o=$(brk tree reddit.com https://www.reddit.com/ 2>&1)
+arm 'W3 ...and drive=auto --site= gives it back' "cdp cdp" "$(served) $(lastvia tree)"
+cfg drive=cdp --site=tiktok.com >/dev/null 2>&1
+"$BROWSER" serve reddit.com --restart >/dev/null 2>&1
+o=$(brk tree tiktok.com https://www.tiktok.com/ 2>&1)
+arm 'W4 a site'"'"'s own setting stands above its adapter ("drive": "input")' "no cdp" "$(yn grep -q 'INPUT mode' <<<"$o") $(served)"
+cfg drive=auto --site=tiktok.com >/dev/null 2>&1
+o=$(cfg drive=input --site=../x 2>&1); a=$?; o=$(cfg --site=reddit.com 2>&1); b=$?; o=$(cfg drive=input --site=_public 2>&1); c=$?
+arm 'W5 a bad site, a site with no mode, and the public profile are refused (64), nothing written' "64 64 64 0" \
+  "$a $b $c $(find "$TMP/drive-sites" -type f 2>/dev/null | wc -l)"
+printf 'http://u:p@example.com:8080\n' > "$PX"; chmod 600 "$PX"
+cfg drive=input >/dev/null 2>&1
+arm 'W6 a proxy with a login keeps the automated browser, so agents are not sent to input mode' 0 "$(grep -c '^want=input' "$TMP/rv/$SEAT/reddit.com.offered")"
+cfg drive=auto >/dev/null 2>&1; rm -f "$PX"
 "$BROWSER" serve reddit.com --stop >/dev/null 2>&1
 
 # ---- N: the pre-fix tree, on G1's fixture ------------------------------------

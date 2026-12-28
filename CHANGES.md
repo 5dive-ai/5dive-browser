@@ -8,6 +8,23 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: photos and videos upload with their real type, big videos upload, and input mode reaches shared logins (DIVE-11998), 1.121.0
+Box report 5057.
+- **The type.** An `upload` step took the file's type from the `file` command alone, and a box without that
+  package sent every photo and video as `application/octet-stream`. It is now read from the file's first
+  bytes, then `file`, then the name. A `"mimeType"` on the step is used as given; one that is no type is refused.
+- **The size.** A file up to 1 GB uploads (it was 16 MB). Over 16 MB it goes to a served browser as plain
+  bytes on its own connection (`session-daemon put`, `lib/uploads.cjs`), onto disk and never into memory. It is
+  still opened only by the seat that asked: the browser gets bytes and a random id, never a path. Refused when it
+  would leave under 1 GB of disk free. A browser served before this version says to restart it.
+- **The setting.** After `config drive=input` an agent on the box's login stayed in the automated browser, so its
+  `wait` and `move` were refused: it read a marker only a serve rewrote. `config` now updates it, and the
+  agent's next command switches.
+- **One site alone:** `sudo 5dive browser config drive=input|cdp|auto --site=<site>`, over the site's adapter and
+  the box default. `config` lists them. An input-mode step on an automated site names this command.
+- Harness: `browser_act_upload_unit.sh` T, B, D, L2-L4 (its live arms never ran in CI: it sat before the
+  playwright-core install), `browser_group_window_unit.sh` W; both hold the old tree as the control.
+
 ### Docs: five lessons from real browser jobs (DIVE-11976), 1.120.2
 - `use-browser/references/lessons.md`: an email counts as sent only when it is in Sent, read the To
   address back before Send, a reply in an old thread can leave from another address, a daily limit

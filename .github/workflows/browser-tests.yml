@@ -310,8 +310,6 @@ jobs:
       # its own tab; a sign-in window open on another site is re-served (fake daemon).
       - name: group serve front harness
         run: bash tests/browser_group_serve_front_unit.sh
-      - name: act upload harness
-        run: bash tests/browser_act_upload_unit.sh
       # DIVE-8287: act --help lists every ACT_VOCAB op with its fields (upload's path and cap).
       - name: act help steps harness
         run: bash tests/browser_act_help_steps_unit.sh
@@ -377,6 +375,11 @@ jobs:
       # and the suites above grade the executor's "playwright is absent" refusals.
       - name: install the pinned playwright-core
         run: npm install --prefix browser --no-audit --no-fund
+      # DIVE-7237, DIVE-11998: after the install, so its live arms (a jpg's type, a 17 MB mp4,
+      # one-shot and served, read back by the page) run in real Chrome instead of skipping.
+      - name: act upload harness
+        if: ${{ !cancelled() }}
+        run: bash tests/browser_act_upload_unit.sh
       # DIVE-7314: a saved login typed on an input-mode site (fake daemon, root's
       # half through its seam), Chrome's password offer off, and a session-only
       # login kept across a view's re-serve. After the install: its LIVE C5 runs
