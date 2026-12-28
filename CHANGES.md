@@ -8,6 +8,11 @@ that file stays where it is.
 
 ## Unreleased
 
+### Docs: five lessons from real browser jobs (DIVE-11976), 1.120.2
+- `use-browser/references/lessons.md`: an email counts as sent only when it is in Sent, read the To
+  address back before Send, a reply in an old thread can leave from another address, a daily limit
+  means stop until tomorrow, count the results a search really shows. Words only; no verb changed.
+
 ### Fixed: the approved re-run is accepted when the page is still open (DIVE-11742), 1.120.1
 - `act <url>` stopped for the owner, the owner said yes, and the same act with `--approved=<id>` was
   refused as "different steps" whenever the browser was still on that page. It now runs, once.
