@@ -51,8 +51,8 @@ done
 arm 'H3 each example is JSON with the fields its op takes' "" "$bad"
 
 up=$(grep -m1 -F '{"op":"upload"' <<<"$OUT")
-arm 'H4a upload shows an absolute path and the 16 MB cap' "yes yes" \
-  "$([[ "$up" == *'"path":"/'* ]] && echo yes || echo no) $([[ "$up" == *'16 MB'* ]] && echo yes || echo no)"
+arm 'H4a upload shows an absolute path and the 1 GB cap (1024 MB)' "yes yes" \
+  "$([[ "$up" == *'"path":"/'* ]] && echo yes || echo no) $([[ "$up" == *'up to 1024 MB'* ]] && echo yes || echo no)"
 up8=$(FIVEDIVE_BROWSER_UPLOAD_MAX_BYTES=8388608 "$BROWSER" act --help 2>&1 | grep -m1 -F '{"op":"upload"')
 arm 'H4b the cap is read from ACT_UPLOAD_MAX_BYTES (8 MB when set so)' "yes" "$([[ "$up8" == *'8 MB'* ]] && echo yes || echo no)"
 
