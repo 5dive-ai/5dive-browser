@@ -1866,6 +1866,9 @@ async function planRequest(ctx, req, send, end, profile, cdpHand) {
               if (ms > 0) await aria.settleQuiet(page, ms, watch);
               break;
             }
+            // The start load is not awaited (startNav): the tab can show this url with its page still arriving, and the
+            // next step then read a page with nothing on it (DIVE-11998, routine-bench). At once on a loaded page.
+            try { await page.waitForLoadState('domcontentloaded', { timeout: ABORT_LAND_MS }); } catch (e) { /* the steps say what is missing */ }
             send({ t: 'log', line: `  ${where}: already on ${s.url}; not reloaded, so the page keeps what it holds` });
             break;
           }

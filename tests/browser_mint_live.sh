@@ -35,6 +35,11 @@ arm() {
   else FAIL=$((FAIL+1)); printf 'FAIL: %s\n   expected: %s\n   got:      %s\n' "$1" "$2" "$3"
     [[ "${GITHUB_ACTIONS:-}" == true ]] && printf '::error title=%s::expected %s got %s\n' "${1//[:,]/ }" "$2" "$3"; fi
 }
+# A red here is ours or the site's: what the site answers this runner at that moment. It grades nothing.
+site_says() {
+  local code; code=$(curl -sL -m 20 -o "$TMP/site.html" -w '%{http_code}' https://en.wikipedia.org/wiki/Grace_Hopper)
+  printf '    | the site itself, asked by curl: HTTP %s, %s #firstHeading\n' "$code" "$(grep -c 'id="firstHeading"' "$TMP/site.html" 2>/dev/null || true)" >&2
+}
 run() { "$BROWSER" "$@" >"$TMP/out" 2>"$TMP/err"; RC=$?; OUT=$(cat "$TMP/out"); ERR=$(cat "$TMP/err"); }
 
 OUTS='{"title":"document.querySelector(\"#firstHeading\").textContent.trim()",
@@ -45,7 +50,7 @@ run mint 'https://en.wikipedia.org/wiki/{{topic}}' wiki-heading --task="Open a W
   --inputs='{"topic":"the article name as in its URL, e.g. Ada_Lovelace"}' --outputs="$OUTS" --example='{"topic":"Grace_Hopper"}' --json
 arm 'L1 mint on en.wikipedia.org: minted, the example answered its own title' 'true|Grace Hopper' \
   "$(jq -r '"\(.minted)|\(.trial.outputs.title)"' <<<"$OUT" 2>/dev/null)"
-(( RC == 0 )) || { sed 's/^/    | /' "$TMP/err" | tail -30; }
+(( RC == 0 )) || { sed 's/^/    | /' "$TMP/err" | tail -30; site_says; }
 printf '  %s\n' "$OUT" >&2
 
 for pair in "Ada_Lovelace|Ada Lovelace" "Alan_Turing|Alan Turing"; do
@@ -114,7 +119,7 @@ if command -v Xvfb >/dev/null 2>&1; then
         --task="Open a Wikipedia article and read its title" --inputs='{"topic":"the article name as in its URL"}' \
         --outputs='{"title":"document.querySelector(\"#firstHeading\").textContent.trim()"}' --example='{"topic":"Grace_Hopper"}' --json \
         >"$TMP/out" 2>"$TMP/err"; RC=$?
-      (( RC == 0 )) || sed 's/^/    | /' "$TMP/err" | tail -30
+      (( RC == 0 )) || { sed 's/^/    | /' "$TMP/err" | tail -30; site_says; }
       arm "L0 cold box, run $i: the mint started a served browser and minted first time (Grace Hopper)" 'served|true|Grace Hopper' \
         "$(cold_served && printf served || printf no-served-browser)|$(jq -r '"\(.minted)|\(.trial.outputs.title)"' "$TMP/out" 2>/dev/null)"
     done

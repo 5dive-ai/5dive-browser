@@ -17,6 +17,9 @@ Box report 5057.
   bytes on its own connection (`session-daemon put`, `lib/uploads.cjs`), onto disk and never into memory. It is
   still opened only by the seat that asked: the browser gets bytes and a random id, never a path. Refused when it
   would leave under 1 GB of disk free. A browser served before this version says to restart it.
+- **The first act on a cold browser.** An act could find the tab already on its url while the page was still
+  arriving, and its next step ran on an empty page. It now waits for the page (10 s at most). It was in the
+  `routine-bench` reds on live Wikipedia.
 - **The setting.** After `config drive=input` an agent on the box's login stayed in the automated browser, so its
   `wait` and `move` were refused: it read a marker only a serve rewrote. `config` now updates it, and the
   agent's next command switches.
