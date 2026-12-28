@@ -64,3 +64,8 @@ Part of the use-browser skill. Read it before a form, a sign-up, a post or an up
 - **The owner's yes is not a moderator's yes.** When a group's pinned rules ask for moderator approval before promotion, tell the owner that rule before you post. If a moderator removes the post, report it; do not repost or argue.
 - **Words hidden under a bubble or cut off at the edge were not read.** Never fill them in from a guess. Move the page and shoot again; if they stay hidden, list the item as not read.
 - **A deleted comment or post can still show until you reload.** Reload and look before you press delete again.
+- **An email is sent only when it is in Sent.** A click on Send can miss under a warning banner and leave the message in Drafts with no error. After Send, look for "Message sent", then open Sent and Drafts. Write "sent" only when it is in Sent. If it is still in Drafts, send that draft; never write a second one.
+- **Read the To address back in full before you press Send.** The first letters can be dropped while typing, and the mail then goes nowhere or to a stranger. Compare it with the address you were given, letter by letter.
+- **A reply inside an old thread can leave from a different address than a new email.** The reply box may show no From line. If the sender matters, check From before you send; if you cannot see it, ask first.
+- **"quota exceeded" on a page is usually a daily limit, not a fault.** Stop for the day and do not press again. Keep a list of what already went through, read it before the next batch, and carry on from there tomorrow.
+- **Asking for more results in the address may do nothing.** A search page can ignore it and still show about ten. Count the rows on the screen, and say how many pages you really read.
