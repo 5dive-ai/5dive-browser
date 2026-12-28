@@ -287,6 +287,43 @@ JS
     arm 'S3 served: eval that clicks is refused, no click' 'yes ' "$(has 'refused:' "$ERR") $(hits)"
     : > "$HITS"; run call "$(plan '[{"op":"click_at","x":160,"y":120}]')"
     arm 'S4 served: click_at on the bare div clicks it' '0 go' "$RC $(hits)"
+
+    # S5 (DIVE-11998): the first act on a cold browser finds the tab already on its url, its page still arriving. /late
+    # commits at once and sends its heading 3 s later; the act comes in between, and must read the heading.
+    cat > "$TMP/late.cjs" <<'JS'
+const fs = require('fs');
+require('http').createServer((req, res) => {
+  if (req.url !== '/late') { res.statusCode = 404; return res.end(); }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.write('<!doctype html><html><head><title>Late</title></head><body><p>' + 'x'.repeat(4096) + '</p>');
+  fs.appendFileSync(process.argv[2], 'begun\n');
+  setTimeout(() => { fs.appendFileSync(process.argv[2], 'sent\n'); res.end('<h1 id="late">Here now</h1></body></html>'); }, 3000);
+}).listen(0, '127.0.0.1', function () { console.log(this.address().port); });
+JS
+    node "$TMP/late.cjs" "$TMP/late.log" > "$TMP/late.port" & _KILL+=($!)
+    for _ in $(seq 50); do [[ -s "$TMP/late.port" ]] && break; sleep 0.1; done
+    LATE="http://localhost:$(cat "$TMP/late.port")/late"
+    late() {  # <daemon> <name> : a browser started on /late, and an act on /late while it arrives; AT is what the page had sent
+      local d="$1" n="$2" pid
+      : > "$TMP/late.log"; mkdir -p "$TMP/late-$n"; chmod 700 "$TMP/late-$n"
+      env -u NODE_PATH FIVEDIVE_BROWSER_CHROME="$REAL_CHROME" FIVEDIVE_BROWSER_START_URL="$LATE" "$XVFB_RUN" -a \
+        node "$d" serve "$TMP/late-$n" "$TMP/$n.sock" > "$TMP/$n.ready" 2> "$TMP/$n.err" & pid=$!; _KILL+=("$pid")
+      for _ in $(seq 300); do grep -q '^ready' "$TMP/$n.ready" 2>/dev/null && [[ -s "$TMP/late.log" ]] && break; sleep 0.1; done
+      sleep 0.7; AT="$(tr '\n' ' ' < "$TMP/late.log")"
+      run env -u NODE_PATH node "$d" call "$TMP/$n.sock" <<<"$(jq -nc --arg u "$LATE" \
+        '{op:"plan", stay:true, steps:[{op:"goto",url:$u},{op:"eval",expr:"document.querySelector(\"#late\").textContent"}], args:{}, literal:true, guard:true, report:{tree:false}}')"
+      kill "$pid" 2>/dev/null
+    }
+    late "$DAEMON" s5
+    arm 'S5 served: an act on the url the browser is still opening waits for the page, and reads it' 'begun  0 yes yes' \
+      "$AT $RC $(has 'not reloaded' "$ERR") $(has 'Here now' "$ERR")"
+    [[ "$RC" == 0 ]] || printf 'S5 output: %s %s\n' "$OUT" "$ERR"
+    cp -a "$ROOT/browser" "$TMP/mut5"
+    sed -i "/waitForLoadState('domcontentloaded', { timeout: ABORT_LAND_MS }); } catch (e) { \/\* the steps say/d" "$TMP/mut5/bin/session-daemon"
+    arm 'S5 (anchor) mutant applied: no wait for the page' 0 "$(grep -c 'the steps say what is missing' "$TMP/mut5/bin/session-daemon")"
+    late "$TMP/mut5/bin/session-daemon" m5
+    arm 'S5 MUTANT (no wait): the act reads a page with nothing on it, and fails' 'begun  yes yes no' \
+      "$AT $(has 'not reloaded' "$ERR") $(has 'reading '"'"'textContent'"'" "$ERR") $(has 'Here now' "$ERR")"
   fi
 fi
 
