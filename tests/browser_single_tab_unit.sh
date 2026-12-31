@@ -17,6 +17,13 @@
 #   S6 read (2 URLs) and render on single_tab: 0 new tabs, reuses tab 0 sequentially
 #   S7 non-single-tab site: probe still uses its own scratch tab
 #   E  real bin/browser passes single_tab + conflict for web.telegram.org (and not for github.com)
+#   S8 DIVE-12205: reused tab on the QR page of an empty second slot (?account=2), profile signed in:
+#      the same tab is judged again on probe.url -> signed in, one tab only
+#   S9 the same tab, profile really signed out -> logged out, read on probe.url
+#   S10 the same tab with a person in the viewer / a handoff -> never moved
+#   E3-E6 the incident end to end, real CLI + real daemon: ?account=2 is named as an empty slot, the
+#      next command works, a person's window reads UNKNOWN (not logged out), signed out still refuses
+#   N2 negative control for S8 on 1.121.0: the second slot's QR page is the answer
 #   N  negative control against pre-fix session-daemon (main): trips Many sessions (2 concurrent tabs)
 set -uo pipefail
 printf 'grading tree: %s @ %s\n' "$PWD" "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)" >&2
@@ -74,6 +81,8 @@ const CONFLICT = '<html><head><title>[Inactive] Telegram</title></head><body><di
 
 function defaultHtml(url, state) {
   if (state.qr) return QR_HTML;
+  // An empty account slot, or a profile with no login at all.
+  if (hostOf(url) === 'web.telegram.org' && (process.env.STUB_SIGNED_OUT === '1' || /[?&]account=[2-9]/.test(url))) return QR_HTML;
   if (/web\.telegram\.org\/a/i.test(url)) return LIVE_A;
   if (/web\.telegram\.org\/k/i.test(url)) return LIVE_K;
   return `<html><head><title>${hostOf(url) || 'Page'}</title></head><body><main>hello ${url}</main></body></html>`;
@@ -314,6 +323,36 @@ s7_open=$(grep '"ev":"ctx_close"' "$l7" | jq -r '.open | join(",")')
 arm 'S7 non-single-tab probe still opens its own scratch tab and leaves tab 0 untouched' \
   '1 https://example.test/page' "$s7_new $s7_open"
 
+# ================================================================ S8-S10  another account's slot (DIVE-12205)
+SLOT2='[{"url":"https://web.telegram.org/k/?account=2"}]'
+PROBE_A="$(jq -c '.url="https://web.telegram.org/a/"' <<<"$PROBE_TG")"
+slot_facts() {  # <log> <reply> -> newPage-count goto-urls signed-in? qr?
+  printf '%s %s %s %s' "$(grep -c '"ev":"newPage"' "$1")" \
+    "$(grep '"ev":"goto"' "$1" | jq -r '.url' | paste -sd, | sed 's/^$/none/')" "$(match 'chat-list' "$2")" "$(match 'auth-qr-form' "$2")"
+}
+IFS='|' read -r p8 s8 l8 pid8 <<<"$(start_daemon s8 "$DAEMON" "$SLOT2")"
+o_s8=$(dcall "$s8" "$PROBE_A"); f_s8=$(slot_facts "$l8" "$o_s8")
+stop_daemon "$s8" "$pid8"
+arm 'S8 tab on an empty second slot, profile signed in: judged again on probe.url in the same tab' \
+  '0 https://web.telegram.org/a/ yes no' "$f_s8"
+
+IFS='|' read -r p9 s9 l9 pid9 <<<"$(STUB_SIGNED_OUT=1 start_daemon s9 "$DAEMON" "$SLOT2")"
+o_s9=$(dcall "$s9" "$PROBE_A"); f_s9=$(slot_facts "$l9" "$o_s9")
+o_s9b=$(dcall "$s9" "$PROBE_A"); n_s9=$(grep -c '"ev":"goto"' "$l9")
+stop_daemon "$s9" "$pid9"
+arm 'S9 the same tab, profile really signed out: logged out, read on probe.url, not loaded again by the next probe' \
+  '0 https://web.telegram.org/a/ no yes | yes 1' "$f_s9 | $(match 'auth-qr-form' "$o_s9b") $n_s9"
+
+IFS='|' read -r p10 s10 l10 pid10 <<<"$(start_daemon s10 "$DAEMON" "$SLOT2")"
+printf 'vnc_pid=%s\n' "$$" > "$p10/.5dive-viewer"
+o_s10=$(dcall "$s10" "$PROBE_A"); f_s10=$(slot_facts "$l10" "$o_s10")
+rm -f "$p10/.5dive-viewer"
+dcall "$s10" '{"op":"hand","act":"open","reason":"sign in"}' >/dev/null
+o_s10h=$(dcall "$s10" "$PROBE_A"); f_s10h=$(slot_facts "$l10" "$o_s10h")
+stop_daemon "$s10" "$pid10"
+arm 'S10 a person in the viewer, then a handoff: the tab is not moved' \
+  '0 none no yes | 0 none no yes' "$f_s10 | $f_s10h"
+
 # ================================================================ E  CLI flag propagation
 # Drive the real bin/browser against a recording socket daemon (real `call`) so
 # the actual JSON sent over the wire for probe is verified for web.telegram.org,
@@ -389,6 +428,56 @@ arm 'E2 suffixed profile web.telegram.org_work inherits single_tab=true + confli
   'true yes' \
   "$(jq -r '.single_tab // false' <<<"$e_work") $(jq -r 'if (.conflict // "") != "" then "yes" else "no" end' <<<"$e_work")"
 
+# ================================================================ E3-E6  the incident, end to end (DIVE-12205)
+# The real CLI against the real daemon (stubbed Playwright), in the order of 2026-12-31 17:25Z.
+e_live() {  # <root name> <seed> -> a real daemon, recorded as that profile's served browser
+  local d="$TMP/$1/$E_SEAT/web.telegram.org" rec
+  mkdir -p "$d"; chmod 711 "$TMP/$1"; chmod 700 "$TMP/$1/$E_SEAT" "$d"
+  ln -sfn "$d" "$TMP/p-$1"
+  rec="$(start_daemon "$1" "$DAEMON" "$2")" || return 1
+  printf 'display=99\nxvfb_pid=%s\ndaemon_pid=%s\nsock=%s\nstarted_at=%s\nsite=web.telegram.org\n' \
+    "$$" "$(cut -d'|' -f4 <<<"$rec")" "$(cut -d'|' -f2 <<<"$rec")" "$(date -u +%s)" > "$d/.5dive-serve"
+  printf '%s' "$rec"
+}
+e_cli() {  # <root name> <args...>
+  local root="$TMP/$1"; shift
+  FIVEDIVE_BROWSER_TMP_ROOT="$TMP/e-tmp" FIVEDIVE_BROWSER_PROFILE_ROOT="$root" \
+  FIVEDIVE_BROWSER_ADAPTER_DIR="$ROOT/browser/adapters" FIVEDIVE_BROWSER_SESSION_ROOT="$TMP/e-rv" \
+  FIVEDIVE_BROWSER_SESSION_DAEMON="$DAEMON" FIVEDIVE_BROWSER_CLI="$TMP/no-cli" FIVEDIVE_BROWSER_X11_DIR="$TMP/e-x11" \
+  FIVEDIVE_BROWSER_PROBE_WAIT_MS=200 \
+  FIVEDIVE_BROWSER_AUTO_PROPOSE=0 FIVEDIVE_BROWSER_DRIFT_ON_PROBE=0 FIVEDIVE_BROWSER_EVICT_ON_PROBE=0 \
+    "$BROWSER" "$@" 2>&1
+}
+# What the CLI said, in the log, when an arm above it failed: CI is where this runs.
+e_say() { (( FAIL == E_FAIL0 )) || printf '   %s said:\n%s\n' "$1" "$(cut -c1-400 <<<"$2" | head -20 | sed 's/^/   | /')"; E_FAIL0=$FAIL; }
+E_FAIL0=$FAIL
+IFS='|' read -r _ s_e3 _ pid_e3 <<<"$(e_live e3prof '[{"url":"https://web.telegram.org/k/"}]')"
+o_e3=$(e_cli e3prof snapshot web.telegram.org 'https://web.telegram.org/k/?account=2')
+arm 'E3 a page of an empty slot is named as that, with the address to open, and no sign-in is asked for' \
+  'yes yes no' "$(match 'account slot 2 has no login in this profile' "$o_e3") $(match 'without account=, https://web.telegram.org/k/$' "$o_e3") $(match 'browser auth|connect-request' "$o_e3")"
+e_say 'E3 snapshot' "$o_e3"
+o_e4=$(e_cli e3prof snapshot web.telegram.org 'https://web.telegram.org/k/'); rc_e4=$?
+stop_daemon "$s_e3" "$pid_e3"
+arm 'E4 the next command on the signed-in account is not refused, and says the tab was moved' \
+  'ran no yes no' "$( (( rc_e4 == 75 )) && echo refused || echo ran) $(match 'is logged out' "$o_e4") $(match 'this profile is signed in, so the tab is now on' "$o_e4") $(match 'account slot' "$o_e4")"
+e_say "E4 snapshot (rc $rc_e4)" "$o_e4"
+
+IFS='|' read -r _ s_e5 _ pid_e5 <<<"$(e_live e5prof "$SLOT2")"
+printf 'vnc_pid=%s\n' "$$" > "$TMP/p-e5prof/.5dive-viewer"
+o_e5=$(e_cli e5prof status web.telegram.org)
+rm -f "$TMP/p-e5prof/.5dive-viewer"
+stop_daemon "$s_e5" "$pid_e5"
+arm 'E5 a person on the empty slot: status is UNKNOWN and says why, not expired' \
+  'yes no' "$(match 'UNKNOWN \(the open web.telegram.org tab is on account slot 2' "$o_e5") $(match 'expired|logged out' "$o_e5")"
+e_say 'E5 status' "$o_e5"
+
+IFS='|' read -r _ s_e6 _ pid_e6 <<<"$(STUB_SIGNED_OUT=1 e_live e6prof "$SLOT2")"
+o_e6=$(e_cli e6prof snapshot web.telegram.org 'https://web.telegram.org/k/'); rc_e6=$?
+stop_daemon "$s_e6" "$pid_e6"
+arm 'E6 a profile that is really signed out is still refused as logged out' \
+  '75 yes' "$rc_e6 $(match 'web.telegram.org is logged out' "$o_e6")"
+e_say 'E6 snapshot' "$o_e6"
+
 # ================================================================ N  negative control
 # Pinned pre-fix base (1.117.1), not `main`, so CI runs N1 both on the PR and after merge.
 PRE_BASE=3495fbe
@@ -409,6 +498,23 @@ if git cat-file -e "$PRE_BASE:browser/bin/session-daemon" 2>/dev/null; then
     'yes 2' "$( (( n_cf > 0 )) && echo yes || echo no ) $n_max"
 else
   SKIP=$((SKIP+1)); echo "SKIP: N1 — pre-fix base $PRE_BASE not in history"
+fi
+
+# N2: 1.121.0, the version the client was on, for S8.
+PRE_12205=3e716c0
+if git cat-file -e "$PRE_12205:browser/bin/session-daemon" 2>/dev/null; then
+  mkdir -p "$TMP/pre2/bin"
+  ln -s "$ROOT/browser/lib" "$TMP/pre2/lib"
+  ln -s "$ROOT/browser/.claude-plugin" "$TMP/pre2/.claude-plugin"
+  git show "$PRE_12205:browser/bin/session-daemon" > "$TMP/pre2/bin/session-daemon"
+  chmod +x "$TMP/pre2/bin/session-daemon"
+  IFS='|' read -r _ sn2 ln2 pidn2 <<<"$(start_daemon neg2 "$TMP/pre2/bin/session-daemon" "$SLOT2")"
+  o_n2=$(dcall "$sn2" "$PROBE_A"); f_n2=$(slot_facts "$ln2" "$o_n2")
+  stop_daemon "$sn2" "$pidn2"
+  arm 'N2 negative control (1.121.0): the empty slot is read as the profile, probe.url is never looked at' \
+    '0 none no yes' "$f_n2"
+else
+  SKIP=$((SKIP+1)); echo "SKIP: N2 — 1.121.0 ($PRE_12205) not in history"
 fi
 
 printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
