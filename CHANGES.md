@@ -8,6 +8,16 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: a signed-in Telegram login no longer reads "logged out" after a page of an empty second account (DIVE-12205), 1.121.1
+- An agent opened `web.telegram.org/k/?account=2` in a profile with one account and got the QR page of the empty
+  second slot. That tab was then the login check's answer for the whole profile: every later command was refused
+  and the owner was asked to sign in again, with the login alive all along.
+- On a one-tab site, a sign-in form on any other address than the check's own is now judged again on that address,
+  in the same tab, before it counts. The tab is never moved while a person is using the window; an empty slot
+  then reads UNKNOWN, not logged out.
+- A page of an empty slot says so: that slot has no login here, open the address without `account=`.
+- Harness: `browser_single_tab_unit.sh` S8-S10, E3-E6, with 1.121.0 as the control (N2).
+
 ### Fixed: photos and videos upload with their real type, big videos upload, and input mode reaches shared logins (DIVE-11998), 1.121.0
 Box report 5057.
 - **The type.** An `upload` step took the file's type from the `file` command alone, and a box without that
