@@ -8,6 +8,19 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: a signed-out SMMplanner or X no longer reads "authenticated" (DIVE-12265), 1.121.2
+Box report 5285.
+- The login check in an open browser looked once, 0.8 s after the page loaded. SMMplanner draws its sign-in
+  form 0.9-8 s after that and X 2-4 s, so a dead login read as alive and the next command was refused.
+- On those two sites the check now keeps looking for the sign-in form, and answers as soon as it is there. A page
+  that never finishes drawing is UNKNOWN, never "authenticated". SMMplanner's live login answers as soon as the
+  app knows its user; a live X login's check in an open browser now takes 8 s, until a signed-in marker is measured.
+- Every other site keeps its single quick look. Measured signed out: reddit.com, github.com and google.com have
+  their sign-in in the page from the start, tilda.cc redirects on the server, the rest are not read this way.
+- When an open browser reads "logged out", the login's audit file now gets the names of the cookies it had (never a
+  value) and any 401/403 the site itself answered, so a login the site ended can be told from a lost cookie.
+- Harness: the late sign-in form harness, with 1.121.1 as the control (N1).
+
 ### Fixed: a signed-in Telegram login no longer reads "logged out" after a page of an empty second account (DIVE-12205), 1.121.1
 - An agent opened `web.telegram.org/k/?account=2` in a profile with one account and got the QR page of the empty
   second slot. That tab was then the login check's answer for the whole profile: every later command was refused

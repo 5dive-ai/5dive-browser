@@ -38,6 +38,11 @@ jobs:
       # page that is not drawn, or is a robot check, never reads signed in. Fake Chrome and fake daemon.
       - name: two logins harness
         run: bash tests/browser_two_logins_unit.sh
+      # DIVE-12265 (box report 5285): an app that draws its sign-in form late (smmplanner.com,
+      # x.com) is not read as signed in before it does; 1.121.1 is the control. The real
+      # bin/browser and session daemon over a scripted playwright stub; no Chrome.
+      - name: late sign-in form harness
+        run: bash tests/browser_probe_late_signin_unit.sh
       # DIVE-9666 (box report 1754): `snapshot --json` on a page tree or a delta over 128 KB
       # prints one JSON object instead of dying on jq's "Argument list too long". The real
       # bin/browser on a fake executor; no Chrome. Two mutants put each back on argv.
