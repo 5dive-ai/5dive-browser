@@ -30,6 +30,9 @@ jobs:
       # bin/browser; no Chrome, no daemon.
       - name: browser lease wait harness
         run: bash tests/browser_lease_wait_unit.sh
+      # DIVE-12320: every python helper starts in isolated mode. A lint and one real helper, no Chrome.
+      - name: isolated mode harness
+        run: bash tests/browser_isolated_mode_unit.sh
       # DIVE-11063: under /proc hidepid another uid's live process has no /proc entry; the
       # lock and lease checks still call it alive. Four functions cut out of bin/browser, no Chrome.
       - name: pid alive harness
