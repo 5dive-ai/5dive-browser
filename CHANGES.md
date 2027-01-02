@@ -8,6 +8,9 @@ that file stays where it is.
 
 ## Unreleased
 
+### Fixed: run helpers in isolated mode (DIVE-12320), 1.121.3
+- The python helpers start in python's isolated mode, so they behave the same from any folder. Nothing changes in what the commands do.
+
 ### Fixed: a signed-out SMMplanner or X no longer reads "authenticated" (DIVE-12265), 1.121.2
 Box report 5285.
 - The login check in an open browser looked once, 0.8 s after the page loaded. SMMplanner draws its sign-in
